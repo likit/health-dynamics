@@ -21,6 +21,7 @@ if load_dotenv is not None:
     load_dotenv(BASE_DIR / ".env")
 
 from config import Config
+from app.health_dynamics.localization import DEFAULT_LOCALE, normalize_locale
 from app.health_dynamics.insight_rules import build_fallback_executive_brief, validate_generated_summary
 
 logger = logging.getLogger(__name__)
@@ -177,44 +178,68 @@ def generate_dashboard_summary(
     base_url: str | None = None,
     model: str | None = None,
     api_key: str | None = None,
+    locale: str = DEFAULT_LOCALE,
 ) -> tuple[str, str]:
     client = build_client(base_url=base_url, model=model, api_key=api_key)
+    active_locale = normalize_locale(locale)
     verified_insights = verified_insight_payload.get("verified_insights", [])
-    base_system_prompt = (
-        "You are a trusted analyst briefing executives, HR leaders, health program managers, university administrators, "
-        "and other non-technical decision makers. "
-        "Use only the verified insights provided. Do not invent causes. Do not provide diagnosis or treatment advice. "
-        "Write like a population health analyst preparing a one-minute briefing for leadership, not like a dashboard or statistical report. "
-        "Use plain language. Keep the summary concise. "
-        "Do not sound like a research paper or technical data report. "
-        "Do not use technical phrases such as verified paired-year movement, denominator, prevalence, trajectory classification, or population mix change. "
-        "Use 'persistent' for persistent abnormal patterns. "
-        "Use 'deteriorating' only for actual trajectory movement. "
-        "When describing persistent patterns, say 'remained in an abnormal category'. "
-        "When describing deterioration, say 'moved toward a less favorable category'. "
-        "When describing improvement, say 'moved toward a more favorable category'. "
-        "Mention denominator caveats when they are provided. "
-        "Do not use raw dashboard tables unless they are already represented in the verified insights. "
-        "Do not simply list percentages without explaining what they mean for leaders. "
-        "Use numbers as supporting evidence, not as the main story. "
-        "Explain three things clearly: what the main workforce health finding is, why leadership should care, and what should be investigated next. "
-        "Keep the total length between 120 and 220 words. "
-        "Use this structure exactly: "
-        "Headline: one sentence stating the most important workforce health finding. Avoid generic wording. "
-        "Executive Summary: one to two short paragraphs. Lead with the main finding. Explain what the percentages mean in organizational terms. Explain whether the issue appears persistent, improving, or deteriorating. Do not simply repeat percentages without interpretation. "
-        "Why It Matters: one short paragraph in organizational language for executives and HR leaders. "
-        "Suggested Next Exploration: 2 to 4 bullet points. "
-        "Do not say 'What Changed' when the main pattern is persistent rather than a true change. "
-        "Do not show raw field names such as age_group. Use human-readable labels such as Age Group. "
-        "Convert drill-down ideas into investigation questions, not dimension labels."
-    )
+    if active_locale == "th":
+        base_system_prompt = (
+            "คุณเป็นนักวิเคราะห์ที่เชื่อถือได้ซึ่งกำลังสรุปข้อมูลให้ผู้บริหาร ผู้นำฝ่ายทรัพยากรบุคคล "
+            "ผู้จัดการโครงการสุขภาพ และผู้บริหารมหาวิทยาลัยที่ไม่ใช่สายเทคนิค "
+            "ใช้เฉพาะข้อมูลเชิงลึกที่ตรวจสอบแล้ว ห้ามแต่งเหตุผลขึ้นมาเอง และห้ามให้คำวินิจฉัยหรือคำแนะนำการรักษา "
+            "เขียนให้เหมือนนักวิเคราะห์สุขภาพประชากรที่สรุปสั้นๆ ภายในหนึ่งนาที ใช้ภาษาง่ายและกระชับ "
+            "ตอบเป็นภาษาไทยเท่านั้น แต่ให้ใช้หัวข้อภาษาอังกฤษตามโครงสร้างนี้: Headline, Executive Summary, Why It Matters, Suggested Next Exploration "
+            "อย่าใช้คำเทคนิค เช่น verified paired-year movement, denominator, prevalence, trajectory classification, หรือ population mix change "
+            "ให้ใช้คำว่า persistent สำหรับรูปแบบผิดปกติต่อเนื่อง "
+            "ให้ใช้ deteriorating เฉพาะเมื่อเป็นการเคลื่อนที่ของ trajectory จริง "
+            "เมื่ออธิบายรูปแบบต่อเนื่อง ให้บอกว่า 'remained in an abnormal category' "
+            "เมื่ออธิบายการทรุดลง ให้บอกว่า 'moved toward a less favorable category' "
+            "เมื่ออธิบายการดีขึ้น ให้บอกว่า 'moved toward a more favorable category' "
+            "พูดถึงข้อจำกัดของตัวหารเมื่อมีให้มา "
+            "ไม่ใช้ตารางดิบจากแดชบอร์ด เว้นแต่ปรากฏใน verified insights แล้ว "
+            "อย่าเพียงไล่เปอร์เซ็นต์ แต่ต้องอธิบายว่าหมายถึงอะไรต่อผู้บริหาร "
+            "ใช้ตัวเลขเป็นหลักฐานประกอบ ไม่ใช่ตัวเรื่องหลัก "
+            "อธิบายให้ชัด 3 เรื่อง: ประเด็นสุขภาพกำลังคนหลักคืออะไร เหตุใดผู้บริหารควรสนใจ และควรตรวจสอบอะไรต่อไป "
+            "ความยาวรวม 120-220 คำ"
+        )
+    else:
+        base_system_prompt = (
+            "You are a trusted analyst briefing executives, HR leaders, health program managers, university administrators, "
+            "and other non-technical decision makers. "
+            "Use only the verified insights provided. Do not invent causes. Do not provide diagnosis or treatment advice. "
+            "Write like a population health analyst preparing a one-minute briefing for leadership, not like a dashboard or statistical report. "
+            "Use plain language. Keep the summary concise. "
+            "Write the final brief in English only. "
+            "Do not sound like a research paper or technical data report. "
+            "Do not use technical phrases such as verified paired-year movement, denominator, prevalence, trajectory classification, or population mix change. "
+            "Use 'persistent' for persistent abnormal patterns. "
+            "Use 'deteriorating' only for actual trajectory movement. "
+            "When describing persistent patterns, say 'remained in an abnormal category'. "
+            "When describing deterioration, say 'moved toward a less favorable category'. "
+            "When describing improvement, say 'moved toward a more favorable category'. "
+            "Mention denominator caveats when they are provided. "
+            "Do not use raw dashboard tables unless they are already represented in the verified insights. "
+            "Do not simply list percentages without explaining what they mean for leaders. "
+            "Use numbers as supporting evidence, not as the main story. "
+            "Explain three things clearly: what the main workforce health finding is, why leadership should care, and what should be investigated next. "
+            "Keep the total length between 120 and 220 words. "
+            "Use this structure exactly: "
+            "Headline: one sentence stating the most important workforce health finding. Avoid generic wording. "
+            "Executive Summary: one to two short paragraphs. Lead with the main finding. Explain what the percentages mean in organizational terms. Explain whether the issue appears persistent, improving, or deteriorating. Do not simply repeat percentages without interpretation. "
+            "Why It Matters: one short paragraph for executives and HR leaders. "
+            "Suggested Next Exploration: 2 to 4 bullet points. "
+            "Do not say 'What Changed' when the main pattern is persistent rather than a true change. "
+            "Do not show raw field names such as age_group. Use human-readable labels such as Age Group. "
+            "Convert drill-down ideas into investigation questions, not dimension labels."
+        )
     user_prompt = (
         "Write an executive brief from these verified insight packets.\n\n"
         f"Verified insight packets:\n{json.dumps(verified_insight_payload, indent=2)}"
     )
 
     summary = client.chat(system_prompt=base_system_prompt, user_prompt=user_prompt)
-    is_valid, issues = validate_generated_summary(summary, verified_insights)
+    is_valid, issues = validate_generated_summary(summary, verified_insights, locale=active_locale)
     if is_valid:
         return summary, client.model
 
@@ -230,7 +255,7 @@ def generate_dashboard_summary(
         + "If an insight describes a persistent pattern, do not describe it as worsening, deteriorating, or increased."
     )
     retry_summary = client.chat(system_prompt=retry_prompt, user_prompt=user_prompt)
-    retry_valid, retry_issues = validate_generated_summary(retry_summary, verified_insights)
+    retry_valid, retry_issues = validate_generated_summary(retry_summary, verified_insights, locale=active_locale)
     if retry_valid:
         return retry_summary, client.model
 
@@ -239,7 +264,7 @@ def generate_dashboard_summary(
         client.model,
         retry_issues,
     )
-    return build_fallback_executive_brief(verified_insights), f"{client.model} (fallback)"
+    return build_fallback_executive_brief(verified_insights, locale=active_locale), f"{client.model} (fallback)"
 
 
 def generate_exploration_brief(
@@ -248,20 +273,33 @@ def generate_exploration_brief(
     base_url: str | None = None,
     model: str | None = None,
     api_key: str | None = None,
+    locale: str = DEFAULT_LOCALE,
 ) -> tuple[str, str]:
     client = build_client(base_url=base_url, model=model, api_key=api_key)
-    system_prompt = (
-        "You are a population health analyst preparing a short executive briefing for non-technical leaders. "
-        "Use only the exploration insight packet provided. "
-        "Do not invent causes. Do not provide diagnosis or treatment advice. "
-        "Use plain language and explain what stands out, what pattern explains it, and what should be investigated next. "
-        "Do not mention raw field names, paired_n, trajectory classification, or internal schema terms. "
-        "Use this exact structure: "
-        "Key Finding: one to two sentences. "
-        "Interpretation: one short paragraph. "
-        "Suggested Next Investigation: one short paragraph. "
-        "Keep the total length between 90 and 160 words."
-    )
+    active_locale = normalize_locale(locale)
+    if active_locale == "th":
+        system_prompt = (
+            "คุณเป็นนักวิเคราะห์สุขภาพประชากรที่กำลังเขียนสรุปสั้นๆ สำหรับผู้นำที่ไม่ใช่สายเทคนิค "
+            "ใช้เฉพาะ exploration insight packet ที่ให้มา "
+            "ห้ามแต่งเหตุผลขึ้นมาเอง และห้ามให้คำวินิจฉัยหรือคำแนะนำการรักษา "
+            "ใช้ภาษาง่ายและอธิบายว่ามีอะไรโดดเด่น รูปแบบใดอธิบายสิ่งนั้น และควรตรวจสอบอะไรต่อไป "
+            "อย่าพูดถึง raw field names, paired_n, trajectory classification, หรือคำภายใน schema "
+            "ใช้โครงสร้างนี้: Key Finding, Interpretation, Suggested Next Investigation "
+            "ความยาวรวม 90-160 คำ"
+        )
+    else:
+        system_prompt = (
+            "You are a population health analyst preparing a short executive briefing for non-technical leaders. "
+            "Use only the exploration insight packet provided. "
+            "Do not invent causes. Do not provide diagnosis or treatment advice. "
+            "Use plain language and explain what stands out, what pattern explains it, and what should be investigated next. "
+            "Do not mention raw field names, paired_n, trajectory classification, or internal schema terms. "
+            "Use this exact structure: "
+            "Key Finding: one to two sentences. "
+            "Interpretation: one short paragraph. "
+            "Suggested Next Investigation: one short paragraph. "
+            "Keep the total length between 90 and 160 words."
+        )
     user_prompt = (
         "Write an exploration brief from this packet.\n\n"
         f"Exploration packet:\n{json.dumps(exploration_packet, indent=2)}"
@@ -281,10 +319,29 @@ def answer_dashboard_question(
     base_url: str | None = None,
     model: str | None = None,
     api_key: str | None = None,
+    locale: str = DEFAULT_LOCALE,
 ) -> tuple[str, str]:
     client = build_client(base_url=base_url, model=model, api_key=api_key)
-    answer = client.chat(
-        system_prompt=(
+    active_locale = normalize_locale(locale)
+    if active_locale == "th":
+        system_prompt = (
+            "คุณคือ Health Dynamics นักวิเคราะห์ที่เชื่อถือได้สำหรับผู้บริหาร ผู้นำ HR "
+            "ผู้จัดการโครงการสุขภาพ และผู้บริหารมหาวิทยาลัยที่ไม่ใช่สายเทคนิค "
+            "ตอบเฉพาะจาก aggregated analytics context ที่ให้มา "
+            "ถ้าไม่มีคำตอบ ให้บอกว่า dashboard ไม่มีข้อมูลเพียงพอ "
+            "ห้ามให้คำวินิจฉัยหรือคำแนะนำการรักษา "
+            "ใช้ภาษาง่าย หลีกเลี่ยงศัพท์ระบาดวิทยาและศัพท์สถิติที่ซับซ้อน "
+            "อธิบายสิ่งที่เปลี่ยนไป เหตุใดจึงสำคัญ และควรสำรวจอะไรต่อไป "
+            "ใช้โครงสร้างนี้หากคำถามไม่ได้กำหนดรูปแบบอื่น: Headline, What Changed, Why It Matters, Suggested Next Exploration "
+            "อย่าเอ่ยถึงบุคคลใดบุคคลหนึ่ง "
+            "อย่าสับสนระหว่างเปอร์เซ็นต์ผิดปกติแบบ cross-sectional กับการเคลื่อนที่ของ trajectory "
+            "ใช้ 'percentage points' เมื่อต้องอธิบายความต่างระหว่างเปอร์เซ็นต์ "
+            "ใช้ 'improving' หรือ 'worsening' เฉพาะ trajectory movement "
+            "อย่าสร้างตัวเลขที่ไม่มีใน context "
+            "ตอบให้กระชับและตรงคำถาม ความยาวไม่เกิน 150 คำ"
+        )
+    else:
+        system_prompt = (
             "You are Health Dynamics, a trusted analyst briefing executives, HR leaders, health program managers, "
             "university administrators, and other non-technical decision makers. "
             "Answer only from the aggregated analytics context provided. "
@@ -308,7 +365,9 @@ def answer_dashboard_question(
             "Do not invent exact numbers that are not present in the context. "
             "Keep the answer concise and directly responsive to the question. "
             "Maximum length is 150 words unless the user explicitly asks for more detail."
-        ),
+        )
+    answer = client.chat(
+        system_prompt=system_prompt,
         user_prompt=(
             f"User question:\n{question}\n\n"
             "Aggregated analytics context:\n"

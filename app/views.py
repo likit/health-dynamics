@@ -10,6 +10,7 @@ from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
 from app.health_dynamics.executive_briefs import load_or_create_executive_brief
 from app.health_dynamics.explorations import build_exploration_context
+from app.health_dynamics.localization import build_dashboard_copy, build_explore_copy, get_current_locale, translate
 from app.health_dynamics.insight_rules import (
     build_verified_insight_payload,
     build_verified_insight_packets,
@@ -60,6 +61,7 @@ def home():
 
 @main_bp.route("/dashboard")
 def dashboard():
+    locale = get_current_locale()
     dashboard_context = build_dashboard_context()
     yoy_brief = generate_yoy_brief()
     persisted_executive_brief = load_or_create_executive_brief(
@@ -67,6 +69,7 @@ def dashboard():
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
         model=current_app.config.get("LOCAL_LLM_MODEL"),
         api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+        locale=locale,
         force_regenerate=request.args.get("regenerate_brief") == "1",
     )
     executive_brief = build_executive_brief_summary(yoy_brief)
@@ -75,18 +78,21 @@ def dashboard():
         yoy_brief=yoy_brief,
         executive_brief=executive_brief,
         persisted_executive_brief=persisted_executive_brief,
+        dashboard_copy=build_dashboard_copy(locale=locale),
         **dashboard_context,
     )
 
 
 @main_bp.route("/dashboard/executive-brief/regenerate", methods=["POST"])
 def dashboard_regenerate_executive_brief():
+    locale = get_current_locale()
     yoy_brief = generate_yoy_brief()
     persisted_executive_brief = load_or_create_executive_brief(
         yoy_brief=yoy_brief,
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
         model=current_app.config.get("LOCAL_LLM_MODEL"),
         api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+        locale=locale,
         force_regenerate=True,
     )
     return jsonify(
@@ -99,28 +105,33 @@ def dashboard_regenerate_executive_brief():
 
 @main_bp.route("/dashboard/explore")
 def dashboard_explore():
+    locale = get_current_locale()
     exploration = build_exploration_context(
         year=request.args.get("year", type=int),
         metric=request.args.get("metric", type=str),
         dimension=request.args.get("dimension", type=str),
         pattern=request.args.get("pattern", type=str),
+        locale=locale,
     )
     exploration_brief = load_or_create_exploration_brief(
         exploration=exploration,
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
         model=current_app.config.get("LOCAL_LLM_MODEL"),
         api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+        locale=locale,
         force_regenerate=request.args.get("regenerate_brief") == "1",
     )
     return render_template(
         "dashboard_explore.html",
         exploration=exploration,
         exploration_brief=exploration_brief,
+        explore_copy=build_explore_copy(locale=locale),
     )
 
 
 @main_bp.route("/dashboard/ai-summary")
 def dashboard_ai_summary():
+    locale = get_current_locale()
     dashboard_context = build_dashboard_context()
     yoy_brief = generate_yoy_brief()
     verified_insights = select_top_priority_insights(
@@ -142,13 +153,14 @@ def dashboard_ai_summary():
             base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
             model=current_app.config.get("LOCAL_LLM_MODEL"),
             api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=locale,
         )
     except LocalLLMError:
         current_app.logger.exception("Local LLM dashboard summary generation failed")
         return jsonify(
             {
                 "success": False,
-                "error": "LLM service unavailable. Please start Ollama and try again.",
+                "error": translate("dashboard.status.llm_unavailable", locale=locale),
             }
         )
     except Exception:
@@ -156,7 +168,7 @@ def dashboard_ai_summary():
         return jsonify(
             {
                 "success": False,
-                "error": "LLM service unavailable. Please start Ollama and try again.",
+                "error": translate("dashboard.status.llm_unavailable", locale=locale),
             }
         )
 
@@ -172,17 +184,18 @@ def dashboard_ai_summary():
 
 @main_bp.route("/dashboard/ask-ai", methods=["POST"])
 def dashboard_ask_ai():
+    locale = get_current_locale()
     payload = request.get_json(silent=True) or {}
     question = (payload.get("question") or "").strip()
 
     if not question:
-        return jsonify({"success": False, "error": "Please enter a question."}), 400
+        return jsonify({"success": False, "error": translate("dashboard.status.question_required", locale=locale)}), 400
 
     if is_sql_style_question(question):
         return jsonify(
             {
                 "success": False,
-                "error": "Ask about dashboard findings or population trends. Direct SQL or database-query requests are not supported.",
+                "error": translate("dashboard.ask_ai.sql_not_supported", locale=locale),
             }
         ), 400
 
@@ -196,13 +209,14 @@ def dashboard_ask_ai():
             base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
             model=current_app.config.get("LOCAL_LLM_MODEL"),
             api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=locale,
         )
     except LocalLLMError:
         current_app.logger.exception("Local LLM dashboard question answering failed")
         return jsonify(
             {
                 "success": False,
-                "error": "LLM service unavailable. Please start Ollama and try again.",
+                "error": translate("dashboard.status.llm_unavailable", locale=locale),
             }
         )
     except Exception:
@@ -210,7 +224,7 @@ def dashboard_ask_ai():
         return jsonify(
             {
                 "success": False,
-                "error": "LLM service unavailable. Please start Ollama and try again.",
+                "error": translate("dashboard.status.llm_unavailable", locale=locale),
             }
         )
 
@@ -226,6 +240,7 @@ def dashboard_ask_ai():
 
 @main_bp.route("/explore/query", methods=["POST"])
 def explore_query():
+    locale = get_current_locale()
     payload = request.get_json(silent=True) or {}
     question = (payload.get("question") or "").strip()
     intent = (payload.get("intent") or "").strip()
@@ -233,7 +248,7 @@ def explore_query():
     if not question or not intent:
         return jsonify(
             {
-                "answer": "Please provide both a question and an intent.",
+                "answer": translate("explore.no_data", locale=locale),
                 "chart_spec": None,
                 "table_data": None,
                 "evidence": [],
@@ -250,7 +265,7 @@ def explore_query():
     if rule_based_response is None:
         return jsonify(
             {
-                "answer": "The dashboard does not contain enough information for that exploration request.",
+                "answer": translate("explore.no_data", locale=locale),
                 "chart_spec": None,
                 "table_data": None,
                 "evidence": [],
@@ -265,6 +280,7 @@ def explore_query():
             base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
             model=current_app.config.get("LOCAL_LLM_MODEL"),
             api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=locale,
         )
         current_app.logger.info(
             "Exploration query LLM call succeeded for intent=%s with response_length=%s",
@@ -285,15 +301,15 @@ def explore_query():
         )
         response_payload = {
             **rule_based_response,
-            "answer": "The system could not generate an AI interpretation. Please review the aggregated dashboard evidence below.",
+            "answer": translate("dashboard.status.llm_unavailable", locale=locale),
             "warning": str(exc),
         }
     except Exception:
         current_app.logger.exception("Unexpected exploration query failure")
         response_payload = {
             **rule_based_response,
-            "answer": "The system could not generate an AI interpretation. Please review the aggregated dashboard evidence below.",
-            "warning": "LLM service unavailable. Showing rule-based exploration result.",
+            "answer": translate("dashboard.status.llm_unavailable", locale=locale),
+            "warning": translate("dashboard.status.llm_unavailable", locale=locale),
         }
 
     return jsonify(response_payload)

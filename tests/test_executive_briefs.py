@@ -80,9 +80,12 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
     def test_first_load_generates_and_saves_brief(self, mock_generate) -> None:
         mock_generate.return_value = (
-            "Headline: Persistent BMI abnormality is the leading concern.\n\n"
-            "Executive Summary: This analysis follows 140 employees who returned in both years.\n\n"
-            "Why It Matters: This pattern requires attention.\n\n"
+            "Headline:\n"
+            "Persistent BMI abnormality is the leading concern.\n\n"
+            "Executive Summary:\n"
+            "This analysis follows 140 employees who returned in both years.\n\n"
+            "Why It Matters:\n"
+            "This pattern requires attention.\n\n"
             "Suggested Next Exploration:\n- Review BMI patterns by Department.",
             "ministral-3:3b",
         )
@@ -95,16 +98,66 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
         )
 
         self.assertTrue(result["available"])
+        self.assertIn("Persistent BMI abnormality", result["headline"])
+        self.assertNotIn("English:", result["headline"])
         self.assertEqual(ExecutiveBrief.query.count(), 1)
         self.assertEqual(result["generation_status"], "generated")
         mock_generate.assert_called_once()
 
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
+    def test_locale_specific_briefs_are_stored_separately(self, mock_generate) -> None:
+        mock_generate.side_effect = [
+            (
+                "Headline:\n"
+                "English summary.\n\n"
+                "Executive Summary:\n"
+                "English details.\n\n"
+                "Why It Matters:\n"
+                "English significance.\n\n"
+                "Suggested Next Exploration:\n- English next step.",
+                "ministral-3:3b",
+            ),
+            (
+                "Headline:\n"
+                "สรุปภาษาไทย.\n\n"
+                "Executive Summary:\n"
+                "รายละเอียดภาษาไทย.\n\n"
+                "Why It Matters:\n"
+                "ความสำคัญภาษาไทย.\n\n"
+                "Suggested Next Exploration:\n- ขั้นตอนถัดไปภาษาไทย.",
+                "ministral-3:3b",
+            ),
+        ]
+
+        english = load_or_create_executive_brief(
+            yoy_brief=self.base_yoy_brief,
+            base_url=None,
+            model=None,
+            api_key=None,
+            locale="en",
+        )
+        thai = load_or_create_executive_brief(
+            yoy_brief=self.base_yoy_brief,
+            base_url=None,
+            model=None,
+            api_key=None,
+            locale="th",
+        )
+
+        self.assertEqual(english["locale"], "en")
+        self.assertEqual(thai["locale"], "th")
+        self.assertEqual(ExecutiveBrief.query.count(), 2)
+        self.assertEqual(mock_generate.call_count, 2)
+
+    @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
     def test_second_load_reuses_saved_brief(self, mock_generate) -> None:
         mock_generate.return_value = (
-            "Headline: Persistent BMI abnormality is the leading concern.\n\n"
-            "Executive Summary: This analysis follows 140 employees who returned in both years.\n\n"
-            "Why It Matters: This pattern requires attention.\n\n"
+            "Headline:\n"
+            "Persistent BMI abnormality is the leading concern.\n\n"
+            "Executive Summary:\n"
+            "This analysis follows 140 employees who returned in both years.\n\n"
+            "Why It Matters:\n"
+            "This pattern requires attention.\n\n"
             "Suggested Next Exploration:\n- Review BMI patterns by Department.",
             "ministral-3:3b",
         )
@@ -130,11 +183,11 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
     def test_changed_data_signature_triggers_regeneration(self, mock_generate) -> None:
         mock_generate.side_effect = [
             (
-                "Headline: First brief.\n\nExecutive Summary: First.\n\nWhy It Matters: First.\n\nSuggested Next Exploration:\n- One",
+                "Headline:\nFirst brief.\n\nExecutive Summary:\nFirst.\n\nWhy It Matters:\nFirst.\n\nSuggested Next Exploration:\n- One",
                 "ministral-3:3b",
             ),
             (
-                "Headline: Second brief.\n\nExecutive Summary: Second.\n\nWhy It Matters: Second.\n\nSuggested Next Exploration:\n- Two",
+                "Headline:\nSecond brief.\n\nExecutive Summary:\nSecond.\n\nWhy It Matters:\nSecond.\n\nSuggested Next Exploration:\n- Two",
                 "ministral-3:3b",
             ),
         ]
@@ -167,9 +220,12 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
     def test_failed_validation_uses_fallback(self, mock_generate) -> None:
         mock_generate.return_value = (
-            "Headline: Persistent BMI abnormality is the leading concern.\n\n"
-            "Executive Summary: This analysis follows 140 employees who returned in both years.\n\n"
-            "Why It Matters: This pattern requires attention.\n\n"
+            "Headline:\n"
+            "Persistent BMI abnormality is the leading concern.\n\n"
+            "Executive Summary:\n"
+            "This analysis follows 140 employees who returned in both years.\n\n"
+            "Why It Matters:\n"
+            "This pattern requires attention.\n\n"
             "Suggested Next Exploration:\n- Review BMI patterns by Department.",
             "ministral-3:3b (fallback)",
         )

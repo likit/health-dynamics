@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Population Dashboard | Health Dynamics{% endblock %}
+{% block title %}{{ dashboard_copy.page_title }} | Health Dynamics{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -135,11 +135,11 @@
 
 {% block content %}
 <section class="mb-5">
-  <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Population Health Decision Dashboard</p>
+  <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.page_kicker }}</p>
   <h1 class="title is-2 mb-3">Health Dynamics</h1>
   <div class="box decision-note">
     <p class="mb-0">
-      Instead of asking users to interpret dozens of charts, Health Dynamics begins by briefing decision makers on what changed in the population and what deserves attention.
+      {{ dashboard_copy.intro }}
     </p>
   </div>
 </section>
@@ -147,45 +147,45 @@
 <section class="mb-5">
   <div class="card brief-card executive-hero">
     <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Executive Brief</p>
-      <h2 class="title is-2 mb-3">Population Health Executive Brief</h2>
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.brief.section_kicker }}</p>
+      <h2 class="title is-2 mb-3">{{ dashboard_copy.brief.section_title }}</h2>
 
       {% if persisted_executive_brief.available %}
       <div class="box section-card">
         <div class="content">
-          <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Headline</p>
-          <p class="executive-assessment mb-3">{{ persisted_executive_brief.headline }}</p>
-          <p class="table-caption mb-4">Saved brief for {{ yoy_brief.latest_year }}. It is reused until the underlying verified insight packets change.</p>
+          <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.brief.headline }}</p>
+          <p class="executive-assessment mb-3" style="white-space: pre-line;">{{ persisted_executive_brief.headline }}</p>
+          <p class="table-caption mb-4">{{ dashboard_copy.brief.saved_prefix.format(year=yoy_brief.latest_year) }}</p>
 
           <div class="brief-stats mb-4">
             <div class="brief-stat">
               <span class="brief-stat-value">{{ yoy_brief.population_summary.matched_person_count }}</span>
-              <span class="brief-stat-label">Matched People</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.matched_people }}</span>
             </div>
             <div class="brief-stat">
               <span class="brief-stat-value">{{ yoy_brief.population_summary.latest_person_count }}</span>
-              <span class="brief-stat-label">Latest Person Count</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.latest_person_count }}</span>
             </div>
             <div class="brief-stat">
               <span class="brief-stat-value">{{ yoy_brief.population_summary.previous_person_count }}</span>
-              <span class="brief-stat-label">Previous Person Count</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.previous_person_count }}</span>
             </div>
           </div>
 
-          <h3 class="title is-5 mb-1">Executive Summary</h3>
-          <p>{{ persisted_executive_brief.executive_summary }}</p>
+          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.executive_summary }}</h3>
+          <p style="white-space: pre-line;">{{ persisted_executive_brief.executive_summary }}</p>
 
-          <h3 class="title is-5 mb-1">Why It Matters</h3>
-          <p>{{ persisted_executive_brief.why_it_matters }}</p>
+          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.why_it_matters }}</h3>
+          <p style="white-space: pre-line;">{{ persisted_executive_brief.why_it_matters }}</p>
 
-          <h3 class="title is-5 mb-1">Recommended Next Exploration</h3>
+          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.recommended_next_exploration }}</h3>
         </div>
 
         <div class="buttons">
           {% for action in persisted_executive_brief.exploration_actions %}
           <a
             class="button is-light"
-            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern) }}"
+            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale) }}"
           >{{ action.label }}</a>
           {% endfor %}
           {% if not persisted_executive_brief.exploration_actions %}
@@ -193,12 +193,12 @@
             <span class="tag is-light is-medium">{{ item }}</span>
             {% endfor %}
           {% endif %}
-          <button id="regenerate-executive-brief-button" class="button is-primary is-light" type="button">Regenerate Executive Brief</button>
+          <button id="regenerate-executive-brief-button" class="button is-primary is-light" type="button">{{ dashboard_copy.brief.regenerate }}</button>
         </div>
 
         <p class="table-caption mt-3 mb-0">
-          Generated via {{ persisted_executive_brief.model_name or "deterministic fallback" }}.
-          Status: {{ persisted_executive_brief.generation_status }} / {{ persisted_executive_brief.validation_status }}.
+          {{ dashboard_copy.brief.generated_via.format(model=persisted_executive_brief.model_name or "deterministic fallback") }}
+          {{ dashboard_copy.brief.status }}: {{ persisted_executive_brief.generation_status }} / {{ persisted_executive_brief.validation_status }}.
           {% if persisted_executive_brief.diagnostic_message %}
           {{ persisted_executive_brief.diagnostic_message }}
           {% endif %}
@@ -206,7 +206,7 @@
       </div>
       {% else %}
       <div class="notification empty-trajectory-note mb-0">
-        Year-over-year briefing requires at least two checkup years. Current dashboard shows available cross-sectional results.
+        {{ dashboard_copy.brief.no_data }}
       </div>
       {% endif %}
     </div>
@@ -216,33 +216,33 @@
 <section class="mb-5">
   <div class="card ai-summary-card ask-ai-card">
     <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Ask Health Dynamics</p>
-      <h2 class="title is-3 mb-2">Your Population Health Analyst</h2>
-      <p class="table-caption mb-4">Ask what changed, why it matters, and what management should explore next.</p>
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.ask_ai.kicker }}</p>
+      <h2 class="title is-3 mb-2">{{ dashboard_copy.ask_ai.title }}</h2>
+      <p class="table-caption mb-4">{{ dashboard_copy.ask_ai.description }}</p>
       <div class="buttons mb-4">
-        <button class="button is-light placeholder-question" type="button" data-placeholder-question="What changed this year?">What changed this year?</button>
-        <button class="button is-light placeholder-question" type="button" data-placeholder-question="Which departments need attention?">Which departments need attention?</button>
-        <button class="button is-light placeholder-question" type="button" data-placeholder-question="What are the biggest health risks?">What are the biggest health risks?</button>
-        <button class="button is-light placeholder-question" type="button" data-placeholder-question="What should management explore next?">What should management explore next?</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.changed }}">{{ dashboard_copy.ask_ai.questions.changed }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.departments }}">{{ dashboard_copy.ask_ai.questions.departments }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.risks }}">{{ dashboard_copy.ask_ai.questions.risks }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.next }}">{{ dashboard_copy.ask_ai.questions.next }}</button>
       </div>
       <div class="field">
-        <label class="label" for="ask-ai-question">Question</label>
+        <label class="label" for="ask-ai-question">{{ dashboard_copy.ask_ai.question_label }}</label>
         <div class="control">
           <textarea
             id="ask-ai-question"
             class="textarea"
-            placeholder="Ask about what changed, why it matters, and what management should explore next."
+            placeholder="{{ dashboard_copy.ask_ai.placeholder }}"
           ></textarea>
         </div>
       </div>
       <div class="buttons mb-3">
-        <button id="ask-ai-button" class="button is-link">Ask</button>
+        <button id="ask-ai-button" class="button is-link">{{ dashboard_copy.ask_ai.button }}</button>
       </div>
       <div id="ask-ai-status" class="has-text-grey mb-3"></div>
       <div id="ask-ai-error" class="notification is-danger is-light is-hidden"></div>
       <div id="ask-ai-output" class="content ai-summary-output box has-background-light is-hidden"></div>
       <p class="ai-summary-disclaimer mt-3 mb-0">
-        AI-generated interpretation is for population health decision support only and is not medical diagnosis or treatment advice.
+        {{ dashboard_copy.ask_ai.disclaimer }}
       </p>
     </div>
   </div>
@@ -251,14 +251,14 @@
 <section class="mb-5">
   <div class="card brief-card">
     <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Recommended Exploration</p>
-      <h2 class="title is-4 mb-3">Recommended Exploration Buttons</h2>
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.recommendation.kicker }}</p>
+          <h2 class="title is-4 mb-3">{{ dashboard_copy.recommendation.title }}</h2>
       <div class="buttons">
         {% if persisted_executive_brief.available and persisted_executive_brief.exploration_actions %}
           {% for action in persisted_executive_brief.exploration_actions %}
           <a
             class="button is-light"
-            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern) }}"
+            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale) }}"
           >{{ action.label }}</a>
           {% endfor %}
         {% else %}
@@ -274,14 +274,14 @@
 <section class="mb-5">
   <div class="card brief-card exploration-result-panel">
     <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Exploration Result</p>
-      <h2 class="title is-4 mb-3">Exploration Result</h2>
-      <div id="exploration-status" class="has-text-grey mb-3">Select a recommended exploration to generate a focused explanation.</div>
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.recommendation.kicker }}</p>
+      <h2 class="title is-4 mb-3">{{ dashboard_copy.recommendation.title }}</h2>
+      <div id="exploration-status" class="has-text-grey mb-3">{{ dashboard_copy.ask_ai.description }}</div>
       <div id="exploration-warning" class="notification is-warning is-light is-hidden"></div>
       <div id="exploration-error" class="notification is-danger is-light is-hidden"></div>
 
       <div id="exploration-answer-panel" class="box has-background-light is-hidden">
-        <h3 class="title is-6 mb-2">Answer</h3>
+        <h3 class="title is-6 mb-2">{{ dashboard_copy.brief.headline }}</h3>
         <div id="exploration-answer" class="content"></div>
       </div>
 
@@ -755,31 +755,31 @@
 
 <section class="mb-5">
   <div class="box section-card">
-    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Data Quality</p>
-    <h2 class="title is-3 mb-1">Data Quality</h2>
+    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.data_quality.kicker }}</p>
+    <h2 class="title is-3 mb-1">{{ dashboard_copy.data_quality.title }}</h2>
     {% if data_quality_summary.available %}
-    <p class="table-caption mb-4">These checks show whether missingness, invalid values, or limited transition data may affect interpretation.</p>
+    <p class="table-caption mb-4">{{ dashboard_copy.data_quality.description }}</p>
     <div class="columns is-variable is-4">
       <div class="column">
         <div class="box risk-card">
-          <p class="heading has-text-grey">Total Checks</p>
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.total_checks }}</p>
           <p class="risk-value mt-3">{{ data_quality_summary.summary.total_checks }}</p>
         </div>
       </div>
       <div class="column">
         <div class="box risk-card">
-          <p class="heading has-text-grey">Warning Checks</p>
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.warning_checks }}</p>
           <p class="risk-value mt-3">{{ data_quality_summary.summary.warning_checks }}</p>
         </div>
       </div>
       <div class="column">
         <div class="box risk-card">
-          <p class="heading has-text-grey">High-Risk Checks</p>
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.high_risk_checks }}</p>
           <p class="risk-value mt-3">{{ data_quality_summary.summary.high_risk_checks }}</p>
         </div>
       </div>
     </div>
-    <a class="button is-light mt-3" href="{{ url_for('main.data_quality') }}">Open Data Quality Page</a>
+    <a class="button is-light mt-3" href="{{ url_for('main.data_quality', lang=current_locale) }}">{{ dashboard_copy.data_quality.open_page }}</a>
     {% else %}
     <p class="table-caption mb-0">{{ data_quality_summary.message }}</p>
     {% endif %}
@@ -801,7 +801,7 @@
       pageLength: 20,
       order: [[7, "desc"], [0, "asc"]],
       language: {
-        search: "Filter people:"
+        search: "{{ dashboard_copy.table_search.people }}"
       }
     });
 
@@ -817,7 +817,7 @@
       pageLength: 10,
       order: [[4, "desc"], [5, "desc"]],
       language: {
-        search: "Filter departments:"
+        search: "{{ dashboard_copy.table_search.departments }}"
       }
     });
 
@@ -826,7 +826,7 @@
       info: false,
       order: [[0, "asc"]],
       language: {
-        search: "Filter measures:"
+        search: "{{ dashboard_copy.table_search.measures }}"
       }
     });
 
@@ -835,7 +835,7 @@
       info: false,
       order: [[1, "desc"], [2, "desc"], [3, "desc"]],
       language: {
-        search: "Filter priorities:"
+        search: "{{ dashboard_copy.table_search.priorities }}"
       }
     });
     {% endif %}
@@ -932,13 +932,13 @@
     if (regenerateExecutiveBriefButton) {
       regenerateExecutiveBriefButton.addEventListener("click", async function () {
         regenerateExecutiveBriefButton.disabled = true;
-        regenerateExecutiveBriefButton.textContent = "Regenerating...";
+        regenerateExecutiveBriefButton.textContent = "{{ dashboard_copy.status.regenerating }}";
         try {
           await fetch("/dashboard/executive-brief/regenerate", { method: "POST" });
           window.location.reload();
         } finally {
           regenerateExecutiveBriefButton.disabled = false;
-          regenerateExecutiveBriefButton.textContent = "Regenerate Executive Brief";
+          regenerateExecutiveBriefButton.textContent = "{{ dashboard_copy.brief.regenerate }}";
         }
       });
     }
@@ -952,13 +952,13 @@
       askOutputElement.textContent = "";
 
       if (!question) {
-        askErrorElement.textContent = "Please enter a question.";
+        askErrorElement.textContent = "{{ dashboard_copy.ask_ai.empty_question }}";
         askErrorElement.classList.remove("is-hidden");
         return;
       }
 
       askButton.disabled = true;
-      askStatusElement.textContent = "Generating answer...";
+      askStatusElement.textContent = "{{ dashboard_copy.ask_ai.generating }}";
 
       try {
         const response = await fetch("/dashboard/ask-ai", {
@@ -971,16 +971,16 @@
         const payload = await response.json();
 
         if (!payload.success) {
-          throw new Error(payload.error || "LLM service unavailable. Please start Ollama and try again.");
+          throw new Error(payload.error || "{{ dashboard_copy.status.llm_unavailable }}");
         }
 
         askOutputElement.textContent = payload.answer;
         askOutputElement.classList.remove("is-hidden");
         askStatusElement.textContent = payload.generated_at
-          ? `Generated with ${payload.model} at ${payload.generated_at}`
-          : `Generated with ${payload.model}`;
+          ? `{{ dashboard_copy.ask_ai.generated }} ${payload.model} at ${payload.generated_at}`
+          : `{{ dashboard_copy.ask_ai.generated }} ${payload.model}`;
       } catch (error) {
-        askErrorElement.textContent = error.message || "LLM service unavailable. Please start Ollama and try again.";
+        askErrorElement.textContent = error.message || "{{ dashboard_copy.status.llm_unavailable }}";
         askErrorElement.classList.remove("is-hidden");
         askStatusElement.textContent = "";
       } finally {
@@ -997,7 +997,7 @@
           item.disabled = true;
         });
         resetExplorationPanels();
-        explorationStatus.textContent = "Exploring...";
+        explorationStatus.textContent = "{{ dashboard_copy.status.exploring }}";
 
         try {
           const response = await fetch("/explore/query", {
@@ -1018,12 +1018,12 @@
 
           renderMarkdown(
             explorationAnswer,
-            payload.answer || "The dashboard does not contain enough information."
+            payload.answer || "{{ dashboard_copy.fallback.ask_answer_missing }}"
           );
           explorationAnswerPanel.classList.remove("is-hidden");
           explorationStatus.textContent = payload.generated_at
-            ? `Exploration completed at ${payload.generated_at}`
-            : "Exploration completed.";
+            ? `{{ dashboard_copy.status.exploration_completed }} ${payload.generated_at}`
+            : "{{ dashboard_copy.status.exploration_completed }}";
 
           if (payload.warning) {
             explorationWarning.textContent = payload.warning;
@@ -1060,7 +1060,7 @@
             explorationNextPanel.classList.remove("is-hidden");
           }
         } catch (error) {
-          explorationError.textContent = error.message || "Unable to complete the exploration request.";
+          explorationError.textContent = error.message || "{{ dashboard_copy.status.exploration_failed }}";
           explorationError.classList.remove("is-hidden");
           explorationStatus.textContent = "";
         } finally {

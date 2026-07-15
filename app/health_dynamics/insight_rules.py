@@ -2,6 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.health_dynamics.localization import (
+    DEFAULT_LOCALE,
+    localized_drilldown_label,
+    localized_metric_label,
+    localized_text,
+    normalize_locale,
+)
+
 # This module acts as a governance layer. It converts already-calculated
 # analytics into verified insight packets before the optional AI writing layer
 # is allowed to describe them.
@@ -15,11 +23,6 @@ METRIC_LABELS = {
     "BP": "Blood Pressure",
 }
 
-DRILLDOWN_LABELS = {
-    "department": "Department",
-    "age_group": "Age Group",
-    "sex": "Sex",
-}
 
 INSIGHT_RULES = {
     "LDL": {"persistent_high": 15.0, "deteriorating_notable": 10.0, "improving_notable": 10.0},
@@ -151,8 +154,8 @@ def validate_generated_summary(summary: str, insight_packets: list[dict]) -> tup
     return (len(issues) == 0, issues)
 
 
-def humanize_drilldown_labels(drilldowns: list[str]) -> list[str]:
-    return [DRILLDOWN_LABELS.get(item, item.replace("_", " ").title()) for item in drilldowns]
+def humanize_drilldown_labels(drilldowns: list[str], *, locale: str | None = None) -> list[str]:
+    return [localized_drilldown_label(item, locale=locale or DEFAULT_LOCALE) for item in drilldowns]
 
 
 def build_pattern_summary_lines(packet: dict) -> list[str]:
@@ -169,43 +172,80 @@ def build_pattern_summary_lines(packet: dict) -> list[str]:
     return lines
 
 
-def build_organizational_significance(packet: dict) -> str:
-    metric_label = METRIC_LABELS.get(packet["metric"], packet["metric"])
+def build_organizational_significance(packet: dict, *, locale: str | None = None) -> str:
+    active_locale = normalize_locale(locale)
+    metric_label = localized_metric_label(packet["metric"], locale=active_locale)
     if packet["pattern"] == "persistent_abnormal":
-        return (
+        english = (
             f"Because this analysis follows the same employees across both years, it shows that {metric_label.lower()}-related risk is not just an isolated annual fluctuation. "
             f"Instead, it remains an ongoing workforce health concern among returning employees."
         )
+        thai = (
+            f"เพราะการวิเคราะห์นี้ติดตามพนักงานกลุ่มเดิมในทั้งสองปี จึงแสดงให้เห็นว่าความเสี่ยงที่เกี่ยวข้องกับ {metric_label.lower()} ไม่ใช่เพียงความผันผวนรายปีที่เกิดขึ้นครั้งเดียว "
+            f"แต่ยังคงเป็นประเด็นสุขภาพกำลังคนที่ต่อเนื่องในกลุ่มพนักงานที่กลับมาตรวจ"
+        )
     if packet["pattern"] == "deteriorating":
-        return (
+        english = (
             f"This suggests that {metric_label.lower()} risk is moving in a less favorable direction for part of the workforce. "
             "Because the analysis follows the same employees across years, leaders can treat this as a clearer signal than a one-year snapshot."
         )
+        thai = (
+            f"สิ่งนี้บ่งชี้ว่าความเสี่ยงของ {metric_label.lower()} กำลังเคลื่อนไปในทิศทางที่ไม่ดีขึ้นสำหรับพนักงานบางส่วน "
+            "และเพราะการวิเคราะห์ติดตามพนักงานกลุ่มเดิมในหลายปี ผู้นำจึงตีความสัญญาณนี้ได้ชัดเจนกว่าภาพรวมจากปีเดียว"
+        )
     if packet["pattern"] == "improving":
-        return (
+        english = (
             f"This suggests that {metric_label.lower()} risk is improving for a meaningful group of employees. "
             "Because the analysis follows the same employees across years, leaders can view this as a real positive shift rather than a temporary change in who participated."
         )
-    return (
-        f"This suggests that {metric_label.lower()} risk is mixed across returning employees. "
-        "Because the analysis follows the same employees across years, it offers a clearer picture than a single annual snapshot alone."
+        thai = (
+            f"สิ่งนี้บ่งชี้ว่าความเสี่ยงของ {metric_label.lower()} กำลังดีขึ้นในพนักงานกลุ่มที่มีนัยสำคัญ "
+            "และเพราะการวิเคราะห์ติดตามพนักงานกลุ่มเดิมในหลายปี ผู้นำจึงมองได้ว่านี่คือการเปลี่ยนแปลงเชิงบวกจริง ไม่ใช่เพียงความต่างชั่วคราวของผู้เข้าร่วม"
+        )
+    if packet["pattern"] == "mixed":
+        english = (
+            f"This suggests that {metric_label.lower()} risk is mixed across returning employees. "
+            "Because the analysis follows the same employees across years, it offers a clearer picture than a single annual snapshot alone."
+        )
+        thai = (
+            f"สิ่งนี้บ่งชี้ว่าความเสี่ยงของ {metric_label.lower()} มีรูปแบบผสมกันในพนักงานที่กลับมาตรวจ "
+            "และเพราะการวิเคราะห์ติดตามพนักงานกลุ่มเดิมในหลายปี จึงให้ภาพที่ชัดเจนกว่าการดูเพียงภาพรวมจากปีเดียว"
+        )
+    return localized_text(english, thai, locale=active_locale)
+
+
+def build_executive_headline(packet: dict, *, locale: str | None = None) -> str:
+    active_locale = normalize_locale(locale)
+    metric_label = localized_metric_label(packet["metric"], locale=active_locale)
+    if packet["pattern"] == "persistent_abnormal":
+        return localized_text(
+            f"Persistent {metric_label}-related health risk remains the leading workforce health concern.",
+            f"ความเสี่ยงด้านสุขภาพที่เกี่ยวข้องกับ {metric_label} ยังคงเป็นประเด็นหลักของสุขภาพกำลังคน",
+            locale=active_locale,
+        )
+    if packet["pattern"] == "deteriorating":
+        return localized_text(
+            f"{metric_label} trends are moving in a less favorable direction and require attention.",
+            f"แนวโน้มของ {metric_label} กำลังเคลื่อนไปในทิศทางที่ไม่ดีขึ้นและต้องได้รับความสนใจ",
+            locale=active_locale,
+        )
+    if packet["pattern"] == "improving":
+        return localized_text(
+            f"{metric_label} trends show encouraging improvement for part of the workforce.",
+            f"แนวโน้มของ {metric_label} แสดงการดีขึ้นอย่างน่าพอใจในพนักงานบางส่วน",
+            locale=active_locale,
+        )
+    return localized_text(
+        f"{metric_label} remains an important workforce health issue to monitor.",
+        f"{metric_label} ยังคงเป็นประเด็นสุขภาพของกำลังคนที่สำคัญและควรติดตาม",
+        locale=active_locale,
     )
 
 
-def build_executive_headline(packet: dict) -> str:
-    metric_label = METRIC_LABELS.get(packet["metric"], packet["metric"])
-    if packet["pattern"] == "persistent_abnormal":
-        return f"Persistent {metric_label}-related health risk remains the leading workforce health concern."
-    if packet["pattern"] == "deteriorating":
-        return f"{metric_label} trends are moving in a less favorable direction and require attention."
-    if packet["pattern"] == "improving":
-        return f"{metric_label} trends show encouraging improvement for part of the workforce."
-    return f"{metric_label} remains an important workforce health issue to monitor."
-
-
-def build_executive_summary(packet: dict) -> str:
+def build_executive_summary(packet: dict, *, locale: str | None = None) -> str:
+    active_locale = normalize_locale(locale)
     evidence = packet["evidence"]
-    metric_label = METRIC_LABELS.get(packet["metric"], packet["metric"])
+    metric_label = localized_metric_label(packet["metric"], locale=active_locale)
     persistent_pct = evidence["persistent_abnormal_pct"]
     deteriorating_pct = evidence["deteriorating_pct"]
     improving_pct = evidence["improving_pct"]
@@ -215,64 +255,116 @@ def build_executive_summary(packet: dict) -> str:
         f"Analysis of {matched_count} employees who participated in health assessments in both years indicates that "
         f"{metric_label} remains the most important workforce health signal in this review."
     )
+    lead_sentence_th = (
+        f"การวิเคราะห์พนักงาน {matched_count} คนที่เข้ารับการตรวจสุขภาพทั้งสองปีบ่งชี้ว่า "
+        f"{metric_label} ยังคงเป็นสัญญาณสุขภาพของกำลังคนที่สำคัญที่สุดในการทบทวนครั้งนี้"
+    )
 
     interpretation_parts: list[str] = []
+    interpretation_parts_th: list[str] = []
     if persistent_pct > 0:
         interpretation_parts.append(
             f"More than {persistent_pct:.1f}% remained in an abnormal category, suggesting that the issue is persistent rather than temporary."
+        )
+        interpretation_parts_th.append(
+            f"มากกว่า {persistent_pct:.1f}% ยังคงอยู่ในหมวดผิดปกติ ซึ่งบ่งชี้ว่าประเด็นนี้เป็นปัญหาต่อเนื่องมากกว่าชั่วคราว"
         )
     if deteriorating_pct > 0:
         interpretation_parts.append(
             f"In addition, {deteriorating_pct:.1f}% moved toward a less favorable category, indicating that risk is still building for part of the workforce."
         )
+        interpretation_parts_th.append(
+            f"นอกจากนี้ {deteriorating_pct:.1f}% เคลื่อนไปสู่หมวดที่ไม่ดีขึ้น แสดงว่าความเสี่ยงยังคงเพิ่มขึ้นสำหรับพนักงานบางส่วน"
+        )
     if improving_pct > 0:
         interpretation_parts.append(
             f"By comparison, {improving_pct:.1f}% moved toward a more favorable category, so improvement is present but more limited."
+        )
+        interpretation_parts_th.append(
+            f"ในทางเปรียบเทียบ {improving_pct:.1f}% เคลื่อนไปสู่หมวดที่ดีขึ้น ดังนั้นการปรับปรุงมีอยู่แต่ยังจำกัด"
         )
 
     closing_sentence = (
         f"Overall, the findings suggest that {metric_label.lower()}-related health risk continues to affect a meaningful share of returning employees."
     )
+    closing_sentence_th = (
+        f"โดยรวมแล้ว ผลลัพธ์ชี้ว่าความเสี่ยงด้านสุขภาพที่เกี่ยวข้องกับ {metric_label} ยังคงส่งผลต่อพนักงานที่กลับมาตรวจในสัดส่วนที่มีนัยสำคัญ"
+    )
 
-    summary = " ".join([lead_sentence] + interpretation_parts + [closing_sentence])
+    english_summary = " ".join([lead_sentence] + interpretation_parts + [closing_sentence])
+    thai_summary = " ".join([lead_sentence_th] + interpretation_parts_th + [closing_sentence_th])
+    summary = localized_text(english_summary, thai_summary, locale=active_locale)
     if packet.get("caveat"):
-        summary = f"{summary} {packet['caveat']}"
+        summary = localized_text(
+            f"{summary} {packet['caveat']}",
+            f"{summary} การตีความควรทำอย่างระมัดระวังเนื่องจากจำนวนตัวหารที่จับคู่ได้มีจำกัด",
+            locale=active_locale,
+        )
     return summary
 
 
-def build_exploration_questions(packet: dict) -> list[str]:
-    metric_label = METRIC_LABELS.get(packet["metric"], packet["metric"])
-    drilldowns = humanize_drilldown_labels(packet["recommended_drilldown"])
+def build_exploration_questions(packet: dict, *, locale: str | None = None) -> list[str]:
+    active_locale = normalize_locale(locale)
+    metric_label = localized_metric_label(packet["metric"], locale=active_locale)
+    drilldowns = humanize_drilldown_labels(packet["recommended_drilldown"], locale=active_locale)
     first_dimension = drilldowns[0] if drilldowns else "workforce segment"
     second_dimension = drilldowns[1] if len(drilldowns) > 1 else "workforce segment"
 
     return [
-        f"Which {first_dimension.lower()}s account for most persistent {metric_label} concerns?",
-        f"Are {metric_label}-related health risks concentrated within specific {second_dimension.lower()}s?",
-        f"Which workforce segments contribute most to recent deterioration in {metric_label}?",
+        localized_text(
+            f"- Which {first_dimension.lower()}s account for most persistent {metric_label} concerns?",
+            f"- กลุ่ม{first_dimension.lower()}ใดเป็นสาเหตุหลักของความกังวล {metric_label} แบบต่อเนื่อง?",
+            locale=active_locale,
+        ),
+        localized_text(
+            f"- Are {metric_label}-related health risks concentrated within specific {second_dimension.lower()}s?",
+            f"- ความเสี่ยงด้านสุขภาพที่เกี่ยวข้องกับ {metric_label} กระจุกตัวอยู่ในกลุ่ม{second_dimension.lower()}ใดเป็นพิเศษหรือไม่?",
+            locale=active_locale,
+        ),
+        localized_text(
+            f"- Which workforce segments contribute most to recent deterioration in {metric_label}?",
+            f"- กลุ่มพนักงานใดมีส่วนมากที่สุดต่อการทรุดลงล่าสุดของ {metric_label}?",
+            locale=active_locale,
+        ),
     ]
 
 
-def build_fallback_executive_brief(insight_packets: list[dict]) -> str:
+def build_fallback_executive_brief(insight_packets: list[dict], *, locale: str | None = None) -> str:
+    active_locale = normalize_locale(locale)
     if not insight_packets:
+        headline = localized_text(
+            "Most health indicators cannot yet be summarized in a year-over-year executive brief.",
+            "ขณะนี้ยังไม่สามารถสรุปตัวชี้วัดสุขภาพส่วนใหญ่เป็นสรุปผู้บริหารแบบเปรียบเทียบรายปีได้",
+            locale=active_locale,
+        )
+        summary = localized_text(
+            "The current dashboard does not yet contain enough verified year-over-year evidence to produce a reliable executive workforce health briefing.",
+            "แดชบอร์ดปัจจุบันยังไม่มีหลักฐานที่ตรวจสอบแล้วเพียงพอในเชิงเปรียบเทียบรายปีเพื่อจัดทำสรุปสุขภาพกำลังคนสำหรับผู้บริหารที่เชื่อถือได้",
+            locale=active_locale,
+        )
+        why_it_matters = localized_text(
+            "Leadership should rely on the available dashboard evidence until more consistent returning-employee comparisons are available.",
+            "ผู้นำควรอิงหลักฐานที่มีอยู่บนแดชบอร์ดไปก่อน จนกว่าจะมีการเปรียบเทียบพนักงานที่กลับมาตรวจได้สม่ำเสมอมากขึ้น",
+            locale=active_locale,
+        )
         return (
-            "Headline: Most health indicators cannot yet be summarized in a year-over-year executive brief.\n\n"
-            "Executive Summary: The current dashboard does not yet contain enough verified year-over-year evidence to produce a reliable executive workforce health briefing.\n\n"
-            "Why It Matters: Leadership should rely on the available dashboard evidence until more consistent returning-employee comparisons are available.\n\n"
+            f"Headline:\n{headline}\n\n"
+            f"Executive Summary:\n{summary}\n\n"
+            f"Why It Matters:\n{why_it_matters}\n\n"
             "Suggested Next Exploration:\n"
-            "- Review the year-over-year matched results\n"
-            "- Inspect available movement evidence"
+            f"{localized_text('- Review the year-over-year matched results', '- ทบทวนผลลัพธ์ที่จับคู่ได้ระหว่างสองปี', locale=active_locale)}\n"
+            f"{localized_text('- Inspect available movement evidence', '- ตรวจสอบหลักฐานการเปลี่ยนแปลงที่มีอยู่', locale=active_locale)}"
         )
 
     lead_packet = insight_packets[0]
-    exploration_lines = build_exploration_questions(lead_packet)
+    exploration_lines = build_exploration_questions(lead_packet, locale=active_locale)
 
     return (
-        f"Headline: {build_executive_headline(lead_packet)}\n\n"
-        f"Executive Summary: {build_executive_summary(lead_packet)}\n\n"
-        f"Why It Matters: {build_organizational_significance(lead_packet)}\n\n"
+        f"Headline:\n{build_executive_headline(lead_packet, locale=active_locale)}\n\n"
+        f"Executive Summary:\n{build_executive_summary(lead_packet, locale=active_locale)}\n\n"
+        f"Why It Matters:\n{build_organizational_significance(lead_packet, locale=active_locale)}\n\n"
         "Suggested Next Exploration:\n"
-        f"- {exploration_lines[0]}\n"
-        f"- {exploration_lines[1]}\n"
-        f"- {exploration_lines[2]}"
+        f"{exploration_lines[0]}\n"
+        f"{exploration_lines[1]}\n"
+        f"{exploration_lines[2]}"
     )

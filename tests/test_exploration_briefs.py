@@ -172,6 +172,39 @@ class ExplorationBriefTestCase(unittest.TestCase):
         self.assertEqual(ExplorationBrief.query.count(), 1)
         mock_generate.assert_called_once()
 
+    @patch("app.health_dynamics.exploration_briefs.generate_exploration_brief")
+    def test_locale_specific_exploration_briefs_are_stored_separately(self, mock_generate) -> None:
+        mock_generate.side_effect = [
+            (
+                "Key Finding: English exploration.\n\nInterpretation: English interpretation.\n\nSuggested Next Investigation: English next step.",
+                "ministral-3:3b",
+            ),
+            (
+                "Key Finding: การสำรวจภาษาไทย.\n\nInterpretation: การตีความภาษาไทย.\n\nSuggested Next Investigation: ขั้นตอนถัดไปภาษาไทย.",
+                "ministral-3:3b",
+            ),
+        ]
+
+        english = load_or_create_exploration_brief(
+            exploration=self.exploration,
+            base_url=None,
+            model=None,
+            api_key=None,
+            locale="en",
+        )
+        thai = load_or_create_exploration_brief(
+            exploration=self.exploration,
+            base_url=None,
+            model=None,
+            api_key=None,
+            locale="th",
+        )
+
+        self.assertEqual(english["locale"], "en")
+        self.assertEqual(thai["locale"], "th")
+        self.assertEqual(ExplorationBrief.query.count(), 2)
+        self.assertEqual(mock_generate.call_count, 2)
+
     def test_invalid_exploration_handling(self) -> None:
         result = load_or_create_exploration_brief(
             exploration={"available": False},

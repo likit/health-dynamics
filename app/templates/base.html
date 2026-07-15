@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ current_locale }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -82,12 +82,24 @@
           </div>
           <div class="navbar-menu is-active">
             <div class="navbar-end">
-              <a class="navbar-item" href="{{ url_for('main.home') }}">Home</a>
-              <a class="navbar-item" href="{{ url_for('main.dashboard') }}">Dashboard</a>
-              <a class="navbar-item" href="{{ url_for('main.forecast') }}">Forecast</a>
-              <a class="navbar-item" href="{{ url_for('main.data_quality') }}">Data Quality</a>
-              <a class="navbar-item" href="{{ url_for('main.executive_summary') }}">Executive Summary</a>
-              <a class="navbar-item" href="{{ url_for('main.persons') }}">Persons</a>
+              <a class="navbar-item" href="{{ url_for('main.home', lang=current_locale) }}">{{ base_copy.nav_home }}</a>
+              <a class="navbar-item" href="{{ url_for('main.dashboard', lang=current_locale) }}">{{ base_copy.nav_dashboard }}</a>
+              <a class="navbar-item" href="{{ url_for('main.forecast', lang=current_locale) }}">{{ base_copy.nav_forecast }}</a>
+              <a class="navbar-item" href="{{ url_for('main.data_quality', lang=current_locale) }}">{{ base_copy.nav_data_quality }}</a>
+              <a class="navbar-item" href="{{ url_for('main.executive_summary', lang=current_locale) }}">{{ base_copy.nav_executive_summary }}</a>
+              <a class="navbar-item" href="{{ url_for('main.persons', lang=current_locale) }}">{{ base_copy.nav_persons }}</a>
+              <div class="navbar-item">
+                <div class="buttons are-small">
+                  <a
+                    class="button {% if current_locale == 'en' %}is-link{% else %}is-light{% endif %}"
+                    href="{{ language_switch_url('en') }}"
+                  >{{ base_copy.language_en }}</a>
+                  <a
+                    class="button {% if current_locale == 'th' %}is-link{% else %}is-light{% endif %}"
+                    href="{{ language_switch_url('th') }}"
+                  >{{ base_copy.language_th }}</a>
+                </div>
+              </div>
             </div>
           </div>
         </nav>

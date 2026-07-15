@@ -8,7 +8,12 @@ from sqlalchemy import text
 from app import db
 from app.health_dynamics.brief_diagnostics import classify_brief_diagnostic
 from app.health_dynamics.explorations import humanize_pattern
-from app.health_dynamics.insight_rules import METRIC_LABELS, humanize_drilldown_labels
+from app.health_dynamics.localization import (
+    DEFAULT_LOCALE,
+    localized_text,
+    normalize_locale,
+    translate,
+)
 from app.models import ExplorationBrief
 from analytics.llm_client import LocalLLMError, generate_exploration_brief
 
@@ -31,10 +36,13 @@ def ensure_exploration_brief_table() -> None:
         row[1]
         for row in db.session.execute(text("PRAGMA table_info(exploration_brief)"))
     }
+    if "locale" not in existing_columns:
+        db.session.execute(text("ALTER TABLE exploration_brief ADD COLUMN locale VARCHAR(8)"))
     if "diagnostic_code" not in existing_columns:
         db.session.execute(text("ALTER TABLE exploration_brief ADD COLUMN diagnostic_code VARCHAR(64)"))
     if "diagnostic_message" not in existing_columns:
         db.session.execute(text("ALTER TABLE exploration_brief ADD COLUMN diagnostic_message TEXT"))
+    db.session.execute(text("UPDATE exploration_brief SET locale = 'en' WHERE locale IS NULL OR locale = ''"))
     db.session.commit()
 
 
@@ -70,8 +78,15 @@ def generate_exploration_insight_packet(exploration: dict) -> dict | None:
     }
 
 
-def calculate_exploration_data_signature(packet: dict) -> str:
-    serialized = json.dumps(packet, sort_keys=True, separators=(",", ":"))
+def calculate_exploration_data_signature(packet: dict, *, locale: str) -> str:
+    serialized = json.dumps(
+        {
+            "packet": packet,
+            "locale": normalize_locale(locale),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
@@ -112,19 +127,19 @@ def parse_exploration_brief_sections(summary_text: str) -> dict:
     return sections
 
 
-def generate_exploration_fallback_brief(packet: dict) -> str:
+def generate_exploration_fallback_brief(packet: dict, *, locale: str = DEFAULT_LOCALE) -> str:
+    active_locale = normalize_locale(locale)
     metric_label = packet["metric_label"]
     dimension_label = packet["dimension_label"]
     return (
-        f"Key Finding: The highest level of persistent {metric_label} concern was observed in {packet['highest_persistent_group']}.\n\n"
-        f"Interpretation: {metric_label}-related health risk appears concentrated in this {dimension_label.lower()} group. "
-        f"The strongest deterioration was observed in {packet['highest_deterioration_group']}, while the strongest improvement was observed in {packet['highest_improvement_group']}. "
-        f"This suggests the pattern is not limited to a single isolated group.\n\n"
-        f"Suggested Next Investigation: Review {dimension_label}-level {metric_label} patterns for the groups that stand out most, especially {packet['highest_persistent_group']} and {packet['highest_deterioration_group']}."
+        f"Key Finding: {localized_text('The highest level of persistent {metric_label} concern was observed in {group}.', 'พบระดับความกังวล {metric_label} แบบต่อเนื่องสูงที่สุดในกลุ่ม {group}', locale=active_locale).format(metric_label=metric_label, group=packet['highest_persistent_group'])}\n\n"
+        f"Interpretation: {localized_text('{metric_label}-related health risk appears concentrated in this {dimension_label} group. The strongest deterioration was observed in {deterioration_group}, while the strongest improvement was observed in {improvement_group}. This suggests the pattern is not limited to a single isolated group.', 'ความเสี่ยงด้านสุขภาพที่เกี่ยวข้องกับ {metric_label} ดูเหมือนจะกระจุกตัวในกลุ่ม{dimension_label}นี้ โดยพบการทรุดลงสูงสุดใน {deterioration_group} และการดีขึ้นสูงสุดใน {improvement_group} ซึ่งบ่งชี้ว่ารูปแบบนี้ไม่ได้จำกัดอยู่เพียงกลุ่มเดียว', locale=active_locale).format(metric_label=metric_label, dimension_label=dimension_label.lower(), deterioration_group=packet['highest_deterioration_group'], improvement_group=packet['highest_improvement_group'])}\n\n"
+        f"Suggested Next Investigation: {localized_text('Review {dimension_label}-level {metric_label} patterns for the groups that stand out most, especially {persistent_group} and {deterioration_group}.', 'ทบทวนรูปแบบ {metric_label} ระดับ{dimension_label}ของกลุ่มที่โดดเด่น โดยเฉพาะ {persistent_group} และ {deterioration_group}', locale=active_locale).format(metric_label=metric_label, dimension_label=dimension_label, persistent_group=packet['highest_persistent_group'], deterioration_group=packet['highest_deterioration_group'])}"
     )
 
 
-def serialize_exploration_brief_record(record: ExplorationBrief) -> dict:
+def serialize_exploration_brief_record(record: ExplorationBrief, *, locale: str | None = None) -> dict:
+    active_locale = normalize_locale(locale)
     generation_status, validation_status = normalize_exploration_brief_statuses(
         model_name=record.model_name,
         generation_status=record.generation_status,
@@ -141,6 +156,7 @@ def serialize_exploration_brief_record(record: ExplorationBrief) -> dict:
         "key_finding": record.key_finding or "",
         "interpretation": record.interpretation or "",
         "suggested_next_investigation": record.suggested_next_investigation or "",
+        "locale": normalize_locale(record.locale or active_locale),
         "generation_status": generation_status,
         "validation_status": validation_status,
         "model_name": record.model_name,
@@ -170,15 +186,19 @@ def load_or_create_exploration_brief(
     base_url: str | None,
     model: str | None,
     api_key: str | None,
+    locale: str = DEFAULT_LOCALE,
     force_regenerate: bool = False,
 ) -> dict:
+    active_locale = normalize_locale(locale)
     ensure_exploration_brief_table()
 
     packet = generate_exploration_insight_packet(exploration)
     if packet is None:
-        return dict(UNAVAILABLE_EXPLORATION_BRIEF)
+        unavailable = dict(UNAVAILABLE_EXPLORATION_BRIEF)
+        unavailable["key_finding"] = translate("explore.no_brief", locale=active_locale)
+        return unavailable
 
-    data_signature = calculate_exploration_data_signature(packet)
+    data_signature = calculate_exploration_data_signature(packet, locale=active_locale)
 
     diagnostic_code = None
     diagnostic_message = None
@@ -189,10 +209,11 @@ def load_or_create_exploration_brief(
             metric=packet["metric"],
             dimension=packet["dimension"],
             pattern=packet.get("pattern"),
+            locale=active_locale,
             data_signature=data_signature,
         ).first()
         if existing is not None:
-            return serialize_exploration_brief_record(existing)
+            return serialize_exploration_brief_record(existing, locale=active_locale)
 
     try:
         summary_text, model_name = generate_exploration_brief(
@@ -200,6 +221,7 @@ def load_or_create_exploration_brief(
             base_url=base_url,
             model=model,
             api_key=api_key,
+            locale=active_locale,
         )
         generation_status = "fallback" if model_name and model_name.endswith("(fallback)") else "generated"
         validation_status = "passed"
@@ -208,7 +230,7 @@ def load_or_create_exploration_brief(
             model_name=model_name,
         )
     except LocalLLMError as exc:
-        summary_text = generate_exploration_fallback_brief(packet)
+        summary_text = generate_exploration_fallback_brief(packet, locale=active_locale)
         model_name = "deterministic-fallback"
         generation_status = "fallback"
         validation_status = "passed"
@@ -218,7 +240,7 @@ def load_or_create_exploration_brief(
             error_message=str(exc),
         )
     except Exception as exc:
-        summary_text = generate_exploration_fallback_brief(packet)
+        summary_text = generate_exploration_fallback_brief(packet, locale=active_locale)
         model_name = "deterministic-fallback"
         generation_status = "fallback"
         validation_status = "passed"
@@ -230,7 +252,7 @@ def load_or_create_exploration_brief(
 
     sections = parse_exploration_brief_sections(summary_text)
     if not sections["key_finding"]:
-        sections = parse_exploration_brief_sections(generate_exploration_fallback_brief(packet))
+        sections = parse_exploration_brief_sections(generate_exploration_fallback_brief(packet, locale=active_locale))
         generation_status = "fallback"
         validation_status = "passed"
         model_name = "deterministic-fallback"
@@ -251,6 +273,7 @@ def load_or_create_exploration_brief(
         metric=packet["metric"],
         dimension=packet["dimension"],
         pattern=packet.get("pattern"),
+        locale=active_locale,
     ).first()
     if record is None:
         record = ExplorationBrief(
@@ -258,6 +281,7 @@ def load_or_create_exploration_brief(
             metric=packet["metric"],
             dimension=packet["dimension"],
             pattern=packet.get("pattern"),
+            locale=active_locale,
         )
         db.session.add(record)
 
@@ -273,4 +297,4 @@ def load_or_create_exploration_brief(
     record.data_signature = data_signature
     db.session.commit()
 
-    return serialize_exploration_brief_record(record)
+    return serialize_exploration_brief_record(record, locale=active_locale)

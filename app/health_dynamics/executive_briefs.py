@@ -8,6 +8,11 @@ from sqlalchemy import text
 
 from app import db
 from app.health_dynamics.brief_diagnostics import classify_brief_diagnostic
+from app.health_dynamics.localization import (
+    DEFAULT_LOCALE,
+    normalize_locale,
+    translate,
+)
 from app.models import ExecutiveBrief
 from app.health_dynamics.explorations import build_exploration_actions
 from app.health_dynamics.insight_rules import (
@@ -21,7 +26,7 @@ from analytics.llm_client import LocalLLMError, generate_dashboard_summary
 
 UNAVAILABLE_BRIEF = {
     "available": False,
-    "headline": "The dashboard does not contain enough information to generate an Executive Brief for this year.",
+    "headline": "Year-over-year briefing requires at least two checkup years. Current dashboard shows available cross-sectional results.",
     "executive_summary": "",
     "why_it_matters": "",
     "suggested_next_exploration": [],
@@ -51,10 +56,13 @@ def ensure_executive_brief_table() -> None:
         row[1]
         for row in db.session.execute(text("PRAGMA table_info(executive_brief)"))
     }
+    if "locale" not in existing_columns:
+        db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN locale VARCHAR(8)"))
     if "diagnostic_code" not in existing_columns:
         db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN diagnostic_code VARCHAR(64)"))
     if "diagnostic_message" not in existing_columns:
         db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN diagnostic_message TEXT"))
+    db.session.execute(text("UPDATE executive_brief SET locale = 'en' WHERE locale IS NULL OR locale = ''"))
     db.session.commit()
 
 
@@ -68,12 +76,13 @@ def build_dashboard_verified_insights(yoy_brief: dict) -> list[dict]:
     )
 
 
-def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict]) -> str:
+def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str) -> str:
     serialized = json.dumps(
         {
             "year": year,
             "brief_type": brief_type,
             "insight_packets": insight_packets,
+            "locale": normalize_locale(locale),
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -120,14 +129,15 @@ def parse_brief_sections(summary_text: str) -> dict:
         elif current_key is not None:
             buffers[current_key].append(line)
 
-    sections["headline"] = " ".join(buffers["headline"]).strip()
-    sections["executive_summary"] = " ".join(buffers["executive_summary"]).strip()
-    sections["why_it_matters"] = " ".join(buffers["why_it_matters"]).strip()
+    sections["headline"] = "\n".join(buffers["headline"]).strip()
+    sections["executive_summary"] = "\n".join(buffers["executive_summary"]).strip()
+    sections["why_it_matters"] = "\n".join(buffers["why_it_matters"]).strip()
     sections["suggested_next_exploration"] = [item for item in buffers["suggested_next_exploration"] if item]
     return sections
 
 
-def serialize_brief_record(record: ExecutiveBrief) -> dict:
+def serialize_brief_record(record: ExecutiveBrief, *, locale: str | None = None) -> dict:
+    active_locale = normalize_locale(locale)
     generation_status, validation_status = normalize_executive_brief_statuses(
         model_name=record.model_name,
         generation_status=record.generation_status,
@@ -159,7 +169,8 @@ def serialize_brief_record(record: ExecutiveBrief) -> dict:
         "why_it_matters": record.why_it_matters or "",
         "suggested_next_exploration": suggestions,
         "insight_packets": insight_packets,
-        "exploration_actions": build_exploration_actions(insight_packets, record.year),
+        "locale": normalize_locale(record.locale or active_locale),
+        "exploration_actions": build_exploration_actions(insight_packets, record.year, locale=active_locale),
         "generation_status": generation_status,
         "validation_status": validation_status,
         "model_name": record.model_name,
@@ -189,19 +200,25 @@ def load_or_create_executive_brief(
     base_url: str | None,
     model: str | None,
     api_key: str | None,
+    locale: str = DEFAULT_LOCALE,
     brief_type: str = "executive_dashboard",
     organization_id: str | None = None,
     force_regenerate: bool = False,
 ) -> dict:
+    active_locale = normalize_locale(locale)
     ensure_executive_brief_table()
 
     if not yoy_brief.get("available"):
-        return dict(UNAVAILABLE_BRIEF)
+        unavailable = dict(UNAVAILABLE_BRIEF)
+        unavailable["headline"] = translate("dashboard.brief.no_data", locale=active_locale)
+        return unavailable
 
     latest_year = yoy_brief["latest_year"]
     insight_packets = build_dashboard_verified_insights(yoy_brief)
     if not insight_packets:
-        return dict(UNAVAILABLE_BRIEF)
+        unavailable = dict(UNAVAILABLE_BRIEF)
+        unavailable["headline"] = translate("dashboard.brief.no_data", locale=active_locale)
+        return unavailable
 
     verified_payload = build_verified_insight_payload(
         insight_packets,
@@ -212,6 +229,7 @@ def load_or_create_executive_brief(
         year=latest_year,
         brief_type=brief_type,
         insight_packets=insight_packets,
+        locale=active_locale,
     )
 
     diagnostic_code = None
@@ -222,10 +240,11 @@ def load_or_create_executive_brief(
             organization_id=organization_id,
             year=latest_year,
             brief_type=brief_type,
+            locale=active_locale,
             data_signature=data_signature,
         ).first()
         if existing is not None:
-            return serialize_brief_record(existing)
+            return serialize_brief_record(existing, locale=active_locale)
 
     try:
         summary_text, model_name = generate_dashboard_summary(
@@ -233,6 +252,7 @@ def load_or_create_executive_brief(
             base_url=base_url,
             model=model,
             api_key=api_key,
+            locale=active_locale,
         )
         generation_status = "fallback" if model_name and model_name.endswith("(fallback)") else "generated"
         validation_status = "passed"
@@ -241,7 +261,7 @@ def load_or_create_executive_brief(
             model_name=model_name,
         )
     except LocalLLMError as exc:
-        summary_text = build_fallback_executive_brief(insight_packets)
+        summary_text = build_fallback_executive_brief(insight_packets, locale=active_locale)
         model_name = "deterministic-fallback"
         generation_status = "fallback"
         validation_status = "passed"
@@ -251,7 +271,7 @@ def load_or_create_executive_brief(
             error_message=str(exc),
         )
     except Exception as exc:
-        summary_text = build_fallback_executive_brief(insight_packets)
+        summary_text = build_fallback_executive_brief(insight_packets, locale=active_locale)
         model_name = "deterministic-fallback"
         generation_status = "fallback"
         validation_status = "passed"
@@ -263,7 +283,7 @@ def load_or_create_executive_brief(
 
     sections = parse_brief_sections(summary_text)
     if not sections["headline"]:
-        sections = parse_brief_sections(build_fallback_executive_brief(insight_packets))
+        sections = parse_brief_sections(build_fallback_executive_brief(insight_packets, locale=active_locale))
         generation_status = "fallback"
         validation_status = "passed"
         model_name = "deterministic-fallback"
@@ -283,12 +303,14 @@ def load_or_create_executive_brief(
         organization_id=organization_id,
         year=latest_year,
         brief_type=brief_type,
+        locale=active_locale,
     ).first()
     if record is None:
         record = ExecutiveBrief(
             organization_id=organization_id,
             year=latest_year,
             brief_type=brief_type,
+            locale=active_locale,
         )
         db.session.add(record)
 
@@ -305,4 +327,4 @@ def load_or_create_executive_brief(
     record.data_signature = data_signature
     db.session.commit()
 
-    return serialize_brief_record(record)
+    return serialize_brief_record(record, locale=active_locale)

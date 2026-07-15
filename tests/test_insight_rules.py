@@ -115,6 +115,17 @@ class InsightRulesTestCase(unittest.TestCase):
         self.assertIn("specific age groups", brief)
         self.assertNotIn("age_group", brief)
 
+    def test_fallback_brief_generation_in_thai(self) -> None:
+        packets = build_verified_insight_packets(
+            matched_cohort_comparison=self.matched_rows,
+            trajectory_measure_summary=self.trajectory_rows,
+        )
+        brief = build_fallback_executive_brief(packets[:1], locale="th")
+        self.assertIn("Headline:", brief)
+        self.assertIn("Suggested Next Exploration:", brief)
+        self.assertIn("การวิเคราะห์พนักงาน 90 คน", brief)
+        self.assertIn("ความเสี่ยงด้านสุขภาพ", brief)
+
     def test_humanize_drilldown_labels(self) -> None:
         labels = humanize_drilldown_labels(["department", "age_group", "sex"])
         self.assertEqual(labels, ["Department", "Age Group", "Sex"])

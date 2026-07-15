@@ -1,7 +1,9 @@
 import click
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, g, request, session
 from flask_sqlalchemy import SQLAlchemy
+
+from app.health_dynamics.localization import DEFAULT_LOCALE, LOCALE_COOKIE_NAME, build_locale_url, build_base_copy, normalize_locale, translate
 
 load_dotenv()
 
@@ -18,8 +20,43 @@ def create_app(config_object: str = "config.Config") -> Flask:
 
     app.register_blueprint(main_bp)
     register_commands(app)
+    register_locale_hooks(app)
 
     return app
+
+
+def register_locale_hooks(app: Flask) -> None:
+    @app.before_request
+    def load_request_locale() -> None:
+        requested_locale = request.args.get("lang")
+        cookie_locale = request.cookies.get(LOCALE_COOKIE_NAME)
+        session_locale = session.get("locale")
+        locale = normalize_locale(requested_locale or cookie_locale or session_locale or DEFAULT_LOCALE)
+        g.current_locale = locale
+        if requested_locale:
+            session["locale"] = locale
+
+    @app.after_request
+    def persist_request_locale(response):
+        locale = getattr(g, "current_locale", DEFAULT_LOCALE)
+        response.set_cookie(
+            LOCALE_COOKIE_NAME,
+            locale,
+            max_age=60 * 60 * 24 * 365,
+            samesite="Lax",
+        )
+        return response
+
+    @app.context_processor
+    def inject_locale_helpers():
+        locale = getattr(g, "current_locale", DEFAULT_LOCALE)
+        return {
+            "current_locale": locale,
+            "available_locales": ("en", "th"),
+            "base_copy": build_base_copy(locale=locale),
+            "t": lambda key, **kwargs: translate(key, locale=locale, **kwargs),
+            "language_switch_url": build_locale_url,
+        }
 
 
 def register_commands(app: Flask) -> None:

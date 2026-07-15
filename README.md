@@ -186,8 +186,23 @@ The long-term objective is to create a longitudinal, guardrail-based health inte
 ## Setup
 
 1. Create and activate a virtual environment.
-2. Install dependencies with `pip install -r requirements.txt`.
-3. Start the app with `python run.py`.
+2. If you plan to run the SQL Server connection test on macOS, install the ODBC runtime first:
+
+```bash
+brew install unixodbc
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18 mssql-tools18
+```
+
+3. Install dependencies with `pip install -r requirements.txt`.
+4. Review the reproducibility runbook in [docs/reproducibility.md](/Users/likitpreeyanon/projects/health-dynamics/docs/reproducibility.md) before rebuilding the database.
+5. Start the app with `python run.py`.
+
+To test connectivity to Microsoft SQL Server from macOS, run:
+
+```bash
+python test_mssql_connection.py
+```
 
 To inspect an Excel file without loading it into the database, run
 `python etl/explore_excel.py /path/to/workbook.xlsx`.
@@ -226,4 +241,4 @@ python analytics/llm_client.py
 
 The test command loads environment variables from `.env`, connects to the configured local model, and asks it to summarize the health dashboard in one paragraph.
 
-The ETL, analytics, and warehouse layers are intentionally left unimplemented for now. The future interpretation architecture above describes how those layers can evolve into a governed health intelligence pipeline without changing the current app's conservative, summary-oriented behavior.
+The ETL and analytics layers are now implemented as local rebuild scripts for the SQLite app database and derived analytics tables. The future interpretation architecture above still describes the intended long-term governance model, but the current codebase already uses those scripts for reproducible data loading and derived-table generation.

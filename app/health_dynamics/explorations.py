@@ -5,7 +5,15 @@ from collections import defaultdict
 from sqlalchemy.orm import aliased
 
 from app import db
-from app.health_dynamics.insight_rules import METRIC_LABELS, humanize_drilldown_labels
+from app.health_dynamics.localization import (
+    DEFAULT_LOCALE,
+    localized_drilldown_label,
+    localized_metric_label,
+    localized_pattern_label,
+    localized_text,
+    normalize_locale,
+    translate,
+)
 from app.models import DimDate, DimMeasure, DimPerson, FactHealthTrajectory, FactPersonCheckupSnapshot
 from analytics.yoy_brief import calculate_percentage, load_available_years
 
@@ -19,7 +27,8 @@ def humanize_pattern(pattern: str | None) -> str:
     return pattern.replace("_", " ").title()
 
 
-def build_exploration_actions(insight_packets: list[dict], year: int | None) -> list[dict]:
+def build_exploration_actions(insight_packets: list[dict], year: int | None, *, locale: str = DEFAULT_LOCALE) -> list[dict]:
+    active_locale = normalize_locale(locale)
     if year is None:
         return []
 
@@ -41,41 +50,68 @@ def build_exploration_actions(insight_packets: list[dict], year: int | None) -> 
                 continue
             seen.add(key)
 
-            dimension_label = humanize_drilldown_labels([dimension])[0]
-            metric_label = METRIC_LABELS.get(metric, metric)
+            dimension_label = localized_drilldown_label(dimension, locale=active_locale)
+            metric_label = localized_metric_label(metric, locale=active_locale)
             actions.append(
                 {
-                    "label": f"Explore {metric_label} by {dimension_label}",
+                    "label": localized_text(
+                        f"Explore {metric_label} by {dimension_label}",
+                        f"สำรวจ {metric_label} ตาม{dimension_label}",
+                        locale=active_locale,
+                    ),
                     "metric": metric,
                     "metric_label": metric_label,
                     "year": year,
                     "dimension": dimension,
                     "dimension_label": dimension_label,
                     "pattern": pattern,
-                    "pattern_label": humanize_pattern(pattern),
+                    "pattern_label": localized_pattern_label(pattern, locale=active_locale),
                 }
             )
 
     return actions
 
 
-def build_exploration_context(year: int | None, metric: str | None, dimension: str | None, pattern: str | None) -> dict:
+def build_exploration_context(
+    year: int | None,
+    metric: str | None,
+    dimension: str | None,
+    pattern: str | None,
+    *,
+    locale: str = DEFAULT_LOCALE,
+) -> dict:
+    active_locale = normalize_locale(locale)
     if year is None or not metric or not dimension:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
-    if dimension not in VALID_DIMENSIONS or metric not in METRIC_LABELS:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+    if dimension not in VALID_DIMENSIONS or metric not in ("LDL", "Gluc", "HbA1c", "BMI", "TG", "BP"):
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
     if pattern and pattern not in VALID_PATTERNS:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
     years = load_available_years()
     if year not in years:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
     year_index = years.index(year)
     if year_index == 0:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
     previous_year = years[year_index - 1]
     grouped_results = load_grouped_exploration_results(
@@ -83,17 +119,21 @@ def build_exploration_context(year: int | None, metric: str | None, dimension: s
         previous_year=previous_year,
         metric=metric,
         dimension=dimension,
+        locale=active_locale,
     )
     if not grouped_results:
-        return {"available": False, "message": "The dashboard does not contain enough information to perform this exploration."}
+        return {
+            "available": False,
+            "message": translate("explore.no_data", locale=active_locale),
+        }
 
     top_persistent = max(grouped_results, key=lambda row: (row["persistent_abnormal_pct"], row["paired_n"], row["group"]))
     top_deteriorating = max(grouped_results, key=lambda row: (row["deteriorating_pct"], row["paired_n"], row["group"]))
     total_matched = sum(row["paired_n"] for row in grouped_results)
 
-    metric_label = METRIC_LABELS.get(metric, metric)
-    dimension_label = humanize_drilldown_labels([dimension])[0]
-    pattern_label = humanize_pattern(pattern)
+    metric_label = localized_metric_label(metric, locale=active_locale)
+    dimension_label = localized_drilldown_label(dimension, locale=active_locale)
+    pattern_label = localized_pattern_label(pattern, locale=active_locale)
 
     return {
         "available": True,
@@ -105,8 +145,16 @@ def build_exploration_context(year: int | None, metric: str | None, dimension: s
         "dimension_label": dimension_label,
         "pattern": pattern,
         "pattern_label": pattern_label,
-        "title": f"{metric_label} Exploration by {dimension_label}",
-        "explanation": f"This page shows matched-year {metric_label} patterns grouped by {dimension_label}.",
+        "title": localized_text(
+            f"{metric_label} Exploration by {dimension_label}",
+            f"การสำรวจ {metric_label} ตาม{dimension_label}",
+            locale=active_locale,
+        ),
+        "explanation": localized_text(
+            f"This page shows matched-year {metric_label} patterns grouped by {dimension_label}.",
+            f"หน้านี้แสดงรูปแบบ {metric_label} แบบจับคู่ปีตาม{dimension_label}",
+            locale=active_locale,
+        ),
         "summary": {
             "top_persistent_group": top_persistent["group"],
             "top_persistent_pct": top_persistent["persistent_abnormal_pct"],
@@ -118,7 +166,14 @@ def build_exploration_context(year: int | None, metric: str | None, dimension: s
     }
 
 
-def load_grouped_exploration_results(*, year: int, previous_year: int, metric: str, dimension: str) -> list[dict]:
+def load_grouped_exploration_results(
+    *,
+    year: int,
+    previous_year: int,
+    metric: str,
+    dimension: str,
+    locale: str = DEFAULT_LOCALE,
+) -> list[dict]:
     trajectory_rows = load_trajectory_dimension_rows(
         year=year,
         previous_year=previous_year,
@@ -128,17 +183,17 @@ def load_grouped_exploration_results(*, year: int, previous_year: int, metric: s
         return []
 
     if dimension == "age_group":
-        age_groups = load_age_groups_for_year(year)
+        age_groups = load_age_groups_for_year(year, locale=locale)
         for row in trajectory_rows:
-            row["group"] = age_groups.get(row["person_key"], "Unknown")
+            row["group"] = age_groups.get(row["person_key"], localized_text("Unknown", "ไม่ทราบ", locale=locale))
     elif dimension == "sex":
         genders = load_genders()
         for row in trajectory_rows:
-            row["group"] = genders.get(row["person_key"], "Unknown")
+            row["group"] = genders.get(row["person_key"], localized_text("Unknown", "ไม่ทราบ", locale=locale))
     else:
         for row in trajectory_rows:
             department = (row["department"] or "").strip()
-            row["group"] = department or "Unassigned"
+            row["group"] = department or localized_text("Unassigned", "ยังไม่ได้จัดสรร", locale=locale)
 
     grouped: dict[str, list[dict]] = defaultdict(list)
     for row in trajectory_rows:
@@ -213,7 +268,7 @@ def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str
     ]
 
 
-def load_age_groups_for_year(year: int) -> dict[int, str]:
+def load_age_groups_for_year(year: int, *, locale: str = DEFAULT_LOCALE) -> dict[int, str]:
     rows = (
         db.session.query(
             FactPersonCheckupSnapshot.person_key,
@@ -231,7 +286,7 @@ def load_age_groups_for_year(year: int) -> dict[int, str]:
 
     age_groups: dict[int, str] = {}
     for person_key, age in rows:
-        age_groups.setdefault(person_key, classify_age_group(age))
+        age_groups.setdefault(person_key, classify_age_group(age, locale=locale))
     return age_groups
 
 
@@ -243,15 +298,16 @@ def load_genders() -> dict[int, str]:
     }
 
 
-def classify_age_group(age: int | None) -> str:
+def classify_age_group(age: int | None, *, locale: str = DEFAULT_LOCALE) -> str:
+    active_locale = normalize_locale(locale)
     if age is None:
-        return "Unknown"
+        return localized_text("Unknown", "ไม่ทราบ", locale=active_locale)
     if age < 30:
-        return "Under 30"
+        return localized_text("Under 30", "อายุต่ำกว่า 30 ปี", locale=active_locale)
     if age < 40:
-        return "30-39"
+        return localized_text("30-39", "30-39 ปี", locale=active_locale)
     if age < 50:
-        return "40-49"
+        return localized_text("40-49", "40-49 ปี", locale=active_locale)
     if age < 60:
-        return "50-59"
-    return "60 and above"
+        return localized_text("50-59", "50-59 ปี", locale=active_locale)
+    return localized_text("60 and above", "60 ปีขึ้นไป", locale=active_locale)
