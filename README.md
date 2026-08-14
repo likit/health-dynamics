@@ -197,6 +197,8 @@ HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18 mssql-tools18
 3. Install dependencies with `pip install -r requirements.txt`.
 4. Review the reproducibility runbook in [docs/reproducibility.md](/Users/likitpreeyanon/projects/health-dynamics/docs/reproducibility.md) before rebuilding the database.
 5. Start the app with `python run.py`.
+6. Read the participation note in [docs/participation-dynamics.md](/Users/likitpreeyanon/projects/health-dynamics/docs/participation-dynamics.md) for the cohort definitions and interpretation rules.
+7. Read the canonical API reference in [docs/participation-api.md](/Users/likitpreeyanon/projects/health-dynamics/docs/participation-api.md) before wiring downstream scripts or future modules.
 
 To test connectivity to Microsoft SQL Server from macOS, run:
 

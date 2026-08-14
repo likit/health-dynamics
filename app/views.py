@@ -10,12 +10,21 @@ from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
 from app.health_dynamics.executive_briefs import load_or_create_executive_brief
 from app.health_dynamics.explorations import build_exploration_context
-from app.health_dynamics.localization import build_dashboard_copy, build_explore_copy, get_current_locale, translate
+from app.health_dynamics.localization import (
+    build_dashboard_copy,
+    build_explore_copy,
+    build_participation_copy,
+    get_current_locale,
+    translate,
+)
 from app.health_dynamics.insight_rules import (
     build_verified_insight_payload,
     build_verified_insight_packets,
     select_top_priority_insights,
 )
+from analytics.participation import build_participation_analysis
+from analytics.participation import build_participation_api_response
+from analytics.participation import PARTICIPATION_MEASURES
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import classify_status
@@ -63,7 +72,23 @@ def home():
 def dashboard():
     locale = get_current_locale()
     dashboard_context = build_dashboard_context()
-    yoy_brief = generate_yoy_brief()
+    yoy_brief = generate_yoy_brief(locale=locale)
+    participation_department = request.args.get("department", type=str)
+    participation_analysis = yoy_brief.get("participation")
+    if participation_department:
+        participation_analysis = build_participation_analysis(
+            previous_year=yoy_brief.get("previous_year") or 0,
+            current_year=yoy_brief.get("latest_year") or 0,
+            department=participation_department,
+            locale=locale,
+            minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+        )
+    selected_participation_comparison = None
+    if participation_analysis and participation_analysis.get("measure_comparisons"):
+        selected_participation_comparison = next(
+            (comparison for comparison in participation_analysis["measure_comparisons"] if comparison["measure"] == "BMI"),
+            participation_analysis["measure_comparisons"][0],
+        )
     persisted_executive_brief = load_or_create_executive_brief(
         yoy_brief=yoy_brief,
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
@@ -79,6 +104,9 @@ def dashboard():
         executive_brief=executive_brief,
         persisted_executive_brief=persisted_executive_brief,
         dashboard_copy=build_dashboard_copy(locale=locale),
+        participation_analysis=participation_analysis,
+        participation_comparison=selected_participation_comparison,
+        participation_department=participation_department,
         **dashboard_context,
     )
 
@@ -86,7 +114,7 @@ def dashboard():
 @main_bp.route("/dashboard/executive-brief/regenerate", methods=["POST"])
 def dashboard_regenerate_executive_brief():
     locale = get_current_locale()
-    yoy_brief = generate_yoy_brief()
+    yoy_brief = generate_yoy_brief(locale=locale)
     persisted_executive_brief = load_or_create_executive_brief(
         yoy_brief=yoy_brief,
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
@@ -129,11 +157,82 @@ def dashboard_explore():
     )
 
 
+@main_bp.route("/dashboard/participation")
+def dashboard_participation():
+    locale = get_current_locale()
+    yoy_brief = generate_yoy_brief(locale=locale)
+    participation_department = request.args.get("department", type=str)
+    participation = yoy_brief.get("participation")
+    if participation_department or participation is None:
+        participation = build_participation_analysis(
+            previous_year=yoy_brief.get("previous_year") or 0,
+            current_year=yoy_brief.get("latest_year") or 0,
+            department=participation_department,
+            locale=locale,
+            minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+        )
+
+    selected_measure = request.args.get("measure", type=str) or "BMI"
+    selected_comparison = next(
+        (comparison for comparison in participation["measure_comparisons"] if comparison["measure"] == selected_measure),
+        participation["measure_comparisons"][0] if participation["measure_comparisons"] else None,
+    )
+    if selected_comparison is None:
+        selected_comparison = {
+            "measure": selected_measure,
+            "measure_label": selected_measure,
+            "group_rows": [],
+            "summary": "",
+            "cautions": [],
+            "cross_sectional_change": 0.0,
+            "paired_returner_change": 0.0,
+            "participant_composition_difference": 0.0,
+        }
+
+    return render_template(
+        "dashboard_participation.html",
+        yoy_brief=yoy_brief,
+        participation=participation,
+        selected_measure=selected_measure,
+        selected_comparison=selected_comparison,
+        participation_copy=build_participation_copy(locale=locale),
+        participation_department=participation_department,
+    )
+
+
+@main_bp.route("/api/analytics/participation")
+def api_participation():
+    locale = get_current_locale()
+    previous_year = request.args.get("previous_year", type=int)
+    current_year = request.args.get("current_year", type=int)
+    indicator = (request.args.get("indicator") or "").strip()
+    department = request.args.get("department", type=str)
+
+    if previous_year is None or current_year is None:
+        return jsonify({"success": False, "error": "previous_year and current_year are required."}), 400
+    if previous_year >= current_year:
+        return jsonify({"success": False, "error": "previous_year must be less than current_year."}), 400
+    if not indicator:
+        return jsonify({"success": False, "error": "indicator is required."}), 400
+    if indicator not in PARTICIPATION_MEASURES:
+        return jsonify({"success": False, "error": f"Unsupported indicator: {indicator}"}), 400
+
+    payload = build_participation_api_response(
+        previous_year=previous_year,
+        current_year=current_year,
+        indicator=indicator,
+        department=department,
+        locale=locale,
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+    )
+    return jsonify(payload)
+
+
 @main_bp.route("/dashboard/ai-summary")
 def dashboard_ai_summary():
     locale = get_current_locale()
     dashboard_context = build_dashboard_context()
-    yoy_brief = generate_yoy_brief()
+    yoy_brief = generate_yoy_brief(locale=locale)
     verified_insights = select_top_priority_insights(
         build_verified_insight_packets(
             matched_cohort_comparison=yoy_brief.get("matched_cohort_comparison", []),
@@ -256,7 +355,7 @@ def explore_query():
             }
         ), 400
 
-    yoy_brief = generate_yoy_brief()
+    yoy_brief = generate_yoy_brief(locale=locale)
     dashboard_context = build_dashboard_context()
     aggregated_context = build_dashboard_qa_payload(dashboard_context)
     aggregated_context["year_over_year_brief"] = yoy_brief

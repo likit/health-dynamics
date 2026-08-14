@@ -3,7 +3,15 @@ from dotenv import load_dotenv
 from flask import Flask, g, request, session
 from flask_sqlalchemy import SQLAlchemy
 
-from app.health_dynamics.localization import DEFAULT_LOCALE, LOCALE_COOKIE_NAME, build_locale_url, build_base_copy, normalize_locale, translate
+from app.health_dynamics.localization import (
+    DEFAULT_LOCALE,
+    LOCALE_COOKIE_NAME,
+    build_base_copy,
+    build_locale_url,
+    build_participation_copy,
+    normalize_locale,
+    translate,
+)
 
 load_dotenv()
 
@@ -54,6 +62,7 @@ def register_locale_hooks(app: Flask) -> None:
             "current_locale": locale,
             "available_locales": ("en", "th"),
             "base_copy": build_base_copy(locale=locale),
+            "participation_copy": build_participation_copy(locale=locale),
             "t": lambda key, **kwargs: translate(key, locale=locale, **kwargs),
             "language_switch_url": build_locale_url,
         }

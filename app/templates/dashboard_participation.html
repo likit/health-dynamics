@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block title %}{{ participation_copy.section_title }} | Health Dynamics{% endblock %}
+
+{% block extra_head %}
+<style>
+  .participation-hero {
+    background: linear-gradient(145deg, rgba(15, 118, 110, 0.12), rgba(255, 255, 255, 0.98));
+    border: 1px solid rgba(15, 118, 110, 0.18);
+    border-radius: 1rem;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+  }
+
+  .participation-table th {
+    white-space: nowrap;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="mb-5">
+  <div class="level mb-3">
+    <div class="level-left">
+      <div>
+        <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ participation_copy.section_kicker }}</p>
+        <h1 class="title is-2 mb-1">{{ participation_copy.section_title }}</h1>
+        <p class="table-caption mb-0">{{ participation_copy.summary_description }}</p>
+        {% if participation_department %}
+        <p class="table-caption mt-2 mb-0">{{ participation_copy.department_filter.format(department=participation_department) }}</p>
+        {% endif %}
+      </div>
+    </div>
+    <div class="level-right">
+      <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale) }}">{{ participation_copy.back_to_dashboard }}</a>
+    </div>
+  </div>
+
+  <div class="card participation-hero">
+    <div class="card-content">
+      <div class="columns is-multiline is-variable is-4">
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.previous_year_participants }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.previous_total_participants }}</p>
+          </div>
+        </div>
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.current_year_participants }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.current_total_participants }}</p>
+          </div>
+        </div>
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.returners }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.returner_count }}</p>
+          </div>
+        </div>
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.new_participants }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.new_participant_count }}</p>
+          </div>
+        </div>
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.non_returners }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.non_returner_count }}</p>
+          </div>
+        </div>
+        <div class="column is-6-tablet is-4-desktop">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.return_rate }}</p>
+            <p class="risk-value mt-3">{{ participation.cohort_display.return_rate }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="notification movement-callout mb-4">
+        <p class="has-text-weight-semibold mb-2">{{ participation_copy.executive_summary_label }}</p>
+        <p class="mb-0" style="white-space: pre-line;">{{ participation.summary }}</p>
+      </div>
+
+      {% if participation.cautions %}
+      <div class="notification empty-trajectory-note mb-4">
+        {% for caution in participation.cautions %}
+        <div>{{ caution }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="buttons mb-4">
+        {% for comparison in participation.measure_comparisons %}
+        <a
+          class="button {% if comparison.measure == selected_measure %}is-link{% else %}is-light{% endif %}"
+          href="{{ url_for('main.dashboard_participation', measure=comparison.measure, lang=current_locale) }}"
+        >{{ comparison.measure_label }}</a>
+        {% endfor %}
+      </div>
+
+      <div class="box section-card">
+        <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ participation_copy.measure_title }}</p>
+        <h2 class="title is-4 mb-2">{{ selected_comparison.measure_label }}</h2>
+        <p class="table-caption mb-4">{{ participation_copy.measure_description }}</p>
+
+      <div class="columns is-multiline is-variable is-4 mb-4">
+        <div class="column is-4">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.cross_sectional_change }}</p>
+            <p class="risk-value mt-3">{{ "%+.1f"|format(selected_comparison.cross_sectional_change) }} pp</p>
+            </div>
+          </div>
+          <div class="column is-4">
+            <div class="box risk-card">
+              <p class="heading has-text-grey">{{ participation_copy.paired_returner_change }}</p>
+              <p class="risk-value mt-3">{{ "%+.1f"|format(selected_comparison.paired_returner_change) }} pp</p>
+            </div>
+          </div>
+        <div class="column is-4">
+          <div class="box risk-card">
+            <p class="heading has-text-grey">{{ participation_copy.composition_difference }}</p>
+            <p class="risk-value mt-3">{{ "%+.1f"|format(selected_comparison.participant_composition_difference) }} pp</p>
+            <p class="table-caption mb-0">{{ participation_copy.composition_difference_note }}</p>
+          </div>
+        </div>
+      </div>
+
+      <p class="table-caption mb-3">{{ participation_copy.result_denominator_note }}</p>
+
+      <div class="table-container mb-4">
+          <table class="table is-fullwidth is-striped is-hoverable participation-table">
+            <thead>
+              <tr>
+                <th>{{ participation_copy.table_columns.group }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.cohort_size }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.available_results }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.missing_results }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.normal_count }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.normal_percent }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.borderline_count }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.borderline_percent }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.abnormal_count }}</th>
+                <th class="has-text-right">{{ participation_copy.table_columns.abnormal_percent }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in selected_comparison.group_rows %}
+              <tr>
+                <td>
+                  <strong>{{ row.label }}</strong><br>
+                  <span class="table-caption">{{ row.cohort_name }} · {{ row.year }}</span>
+                </td>
+                <td class="has-text-right">{{ row.display.total_cohort_size }}</td>
+                <td class="has-text-right">{{ row.display.available_result_count }}</td>
+                <td class="has-text-right">{{ row.display.missing_result_count }}</td>
+                <td class="has-text-right">{{ row.display.normal_count }}</td>
+                <td class="has-text-right">{{ row.display.normal_percent }}</td>
+                <td class="has-text-right">{{ row.display.borderline_count }}</td>
+                <td class="has-text-right">{{ row.display.borderline_percent }}</td>
+                <td class="has-text-right">{{ row.display.abnormal_count }}</td>
+                <td class="has-text-right">{{ row.display.abnormal_percent }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="notification empty-trajectory-note mb-0">
+          {{ participation_copy.privacy_note }}
+          {% for caution in selected_comparison.cautions %}
+          <br>{{ caution }}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

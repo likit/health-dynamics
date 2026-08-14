@@ -1,0 +1,36 @@
+%%{init: {'themeVariables': { 'fontSize': '24px'}}}%%
+flowchart LR
+
+    subgraph DESCRIPTIVE["Traditional Health Analytics"]
+        A["Health Check-up Records"]
+        B["Abnormal Rate (%)"]
+        C["Annual Dashboard"]
+    end
+
+    subgraph DYNAMIC["Health Dynamics"]
+        D["Longitudinal Data Warehouse"]
+        E["Individual Trajectories"]
+        F["Health Archetypes"]
+        G["Population Forecasting"]
+    end
+
+    subgraph INTELLIGENCE["Population Health Intelligence"]
+        H["Emerging Risks"]
+        I["Persistent Problems"]
+        J["Future Population State"]
+        K["Executive Decision Support"]
+    end
+
+    A --> B --> C
+
+    A --> D
+    D --> E
+    E --> F
+    F --> G
+
+    G --> H
+    G --> I
+    G --> J
+    H --> K
+    I --> K
+    J --> K

@@ -21,6 +21,7 @@ from app.models import (
     FactHealthTrajectory,
     FactPersonCheckupSnapshot,
 )
+from analytics.participation import build_participation_analysis
 from analytics.risk_rules import THRESHOLD_RULES, classify_status
 
 
@@ -28,7 +29,7 @@ MEASURE_CODES = [code for code in THRESHOLD_RULES if code != "BMI"]
 YOY_MEASURE_CODES = ["BMI", *MEASURE_CODES]
 
 
-def generate_yoy_brief() -> dict:
+def generate_yoy_brief(*, locale: str = "en") -> dict:
     """
     Build an aggregated year-over-year briefing payload.
 
@@ -76,11 +77,17 @@ def generate_yoy_brief() -> dict:
         trajectory_rows,
         matched_cohort_comparison,
     )
+    participation = build_participation_analysis(
+        previous_year=previous_year,
+        current_year=latest_year,
+        locale=locale,
+    )
     department_attention = summarize_department_attention(trajectory_rows)
     data_caveats = build_data_caveats(
         cross_sectional_comparison,
         matched_cohort_comparison,
     )
+    data_caveats = deduplicate_strings(data_caveats + participation.get("cautions", []))
     positive_signals = build_positive_signals(
         cross_sectional_comparison,
         matched_cohort_comparison,
@@ -112,6 +119,7 @@ def generate_yoy_brief() -> dict:
         "matched_cohort_comparison": matched_cohort_comparison,
         "trajectory_movement": trajectory_movement,
         "trajectory_measure_summary": trajectory_measure_summary,
+        "participation": participation,
         "department_attention": department_attention,
         "positive_signals": positive_signals,
         "concern_signals": concern_signals,
