@@ -9,6 +9,7 @@ from app.health_dynamics.localization import (
     build_base_copy,
     build_locale_url,
     build_participation_copy,
+    localized_metric_label,
     normalize_locale,
     translate,
 )
@@ -65,6 +66,7 @@ def register_locale_hooks(app: Flask) -> None:
             "participation_copy": build_participation_copy(locale=locale),
             "t": lambda key, **kwargs: translate(key, locale=locale, **kwargs),
             "language_switch_url": build_locale_url,
+            "metric_label": localized_metric_label,
         }
 
 

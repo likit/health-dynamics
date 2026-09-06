@@ -394,3 +394,23 @@ class ExplorationBrief(db.Model):
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
     )
+
+
+class PersonHealthSummary(db.Model):
+    __tablename__ = "person_health_summary"
+
+    id = db.Column(db.Integer, primary_key=True)
+    person_key = db.Column(db.Integer, db.ForeignKey("dim_person.person_key"), nullable=False, index=True)
+    checkup_date = db.Column(db.Date, nullable=False, index=True)
+    locale = db.Column(db.String(8), nullable=False, default="en", index=True)
+    summary_text = db.Column(db.Text, nullable=False)
+    model_name = db.Column(db.String(255), nullable=True)
+    generation_status = db.Column(db.String(32), nullable=False, default="generated", index=True)
+    data_signature = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )

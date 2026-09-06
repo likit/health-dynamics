@@ -396,6 +396,51 @@ def answer_dashboard_question(
     return answer, client.model
 
 
+def generate_person_health_summary(
+    concerns: list[dict],
+    *,
+    checkup_date: str,
+    base_url: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
+    locale: str = DEFAULT_LOCALE,
+) -> tuple[str, str]:
+    client = build_client(base_url=base_url, model=model, api_key=api_key)
+    active_locale = normalize_locale(locale)
+    if active_locale == "th":
+        system_prompt = (
+            "คุณเป็นผู้ช่วยสรุปผลตรวจสุขภาพ เขียนสรุปภาษาไทยหนึ่งย่อหน้าที่กระชับและเข้าใจง่าย "
+            "ใช้เฉพาะข้อมูลข้อกังวลที่ให้มา ห้ามระบุชื่อบุคคล ห้ามแต่งสาเหตุ ห้ามวินิจฉัยโรค "
+            "และห้ามแนะนำการรักษา อธิบายว่าผลใดควรได้รับการติดตามกับบุคลากรทางการแพทย์ "
+            "ระบุอย่างชัดเจนว่านี่เป็นการคัดกรองตามเกณฑ์ ไม่ใช่การวินิจฉัย ความยาวไม่เกิน 100 คำ"
+        )
+    else:
+        system_prompt = (
+            "You summarize health-check results in one concise, plain-language paragraph. "
+            "Use only the supplied concerns. Do not identify the person, invent causes, diagnose conditions, "
+            "or recommend treatment. Explain which results merit follow-up with a qualified health professional, "
+            "and state clearly that these are threshold-based screening flags, not a diagnosis. Maximum 100 words."
+        )
+    safe_concerns = [
+        {
+            "measure": row["name"],
+            "value": row["value"],
+            "unit": row["unit"],
+            "status": row["status"],
+        }
+        for row in concerns
+    ]
+    summary = client.chat(
+        system_prompt=system_prompt,
+        user_prompt=json.dumps(
+            {"checkup_date": checkup_date, "top_health_concerns": safe_concerns},
+            ensure_ascii=False,
+            indent=2,
+        ),
+    )
+    return summary, client.model
+
+
 def main() -> int:
     client = build_client()
     try:

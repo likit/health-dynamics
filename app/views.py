@@ -10,6 +10,7 @@ from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
 from app.health_dynamics.executive_briefs import load_or_create_executive_brief
 from app.health_dynamics.explorations import build_exploration_context
+from app.health_dynamics.person_summaries import load_or_create_person_health_summary
 from app.health_dynamics.localization import (
     build_dashboard_copy,
     build_explore_copy,
@@ -27,7 +28,7 @@ from analytics.participation import build_participation_api_response
 from analytics.participation import PARTICIPATION_MEASURES
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
-from analytics.risk_rules import classify_status
+from analytics.risk_rules import HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
 from analytics.yoy_brief import generate_yoy_brief
 from app.models import (
     DimDate,
@@ -541,13 +542,219 @@ def person_detail(person_id: int):
         )
         .all()
     )
+    trajectories = (
+        FactHealthTrajectory.query.join(
+            DimDate,
+            FactHealthTrajectory.to_date_key == DimDate.date_key,
+        )
+        .filter(FactHealthTrajectory.person_key == person.person_key)
+        .order_by(desc(DimDate.checkup_date), FactHealthTrajectory.measure_key.asc())
+        .all()
+    )
+    latest_checkup_date, top_health_concerns = build_latest_health_concerns(latest_snapshot, measurements)
+    longitudinal_concerns = build_longitudinal_health_concerns(trajectories)
+    transition_chart = build_transition_chart_data(
+        trajectories,
+        concern_codes={row["code"] for row in longitudinal_concerns},
+    )
+    latest_health_summary = None
+    if latest_checkup_date and top_health_concerns:
+        latest_health_summary = load_or_create_person_health_summary(
+            person_key=person.person_key,
+            checkup_date=latest_checkup_date,
+            concerns=top_health_concerns,
+            base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+            model=current_app.config.get("LOCAL_LLM_MODEL"),
+            api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=get_current_locale(),
+        )
 
     return render_template(
         "person_detail.html",
         person=person,
         latest_snapshot=latest_snapshot,
         measurements=measurements,
+        latest_checkup_date=latest_checkup_date,
+        top_health_concerns=top_health_concerns,
+        latest_health_summary=latest_health_summary,
+        longitudinal_concerns=longitudinal_concerns,
+        transition_chart=transition_chart,
     )
+
+
+def build_latest_health_concerns(
+    latest_snapshot: FactPersonCheckupSnapshot | None,
+    measurements: list[FactCheckupMeasurement],
+) -> tuple[object | None, list[dict]]:
+    dated_measurements = [row for row in measurements if row.date and row.date.checkup_date]
+    available_dates = [row.date.checkup_date for row in dated_measurements]
+    if latest_snapshot and latest_snapshot.date and latest_snapshot.date.checkup_date:
+        available_dates.append(latest_snapshot.date.checkup_date)
+    if not available_dates:
+        return None, []
+
+    latest_date = max(available_dates)
+    candidates: list[dict] = []
+    seen_codes: set[str] = set()
+
+    for row in dated_measurements:
+        if row.date.checkup_date != latest_date or row.measure.measure_code in seen_codes:
+            continue
+        code = row.measure.measure_code
+        status = classify_status(code, row.value_numeric)
+        if status not in {"abnormal", "borderline"}:
+            continue
+        seen_codes.add(code)
+        candidates.append(
+            {
+                "code": code,
+                "name": row.measure.measure_name,
+                "value": row.value_numeric,
+                "unit": row.measure.unit,
+                "status": status,
+                "severity_score": health_concern_severity(code, row.value_numeric, status),
+            }
+        )
+
+    if latest_snapshot and latest_snapshot.date and latest_snapshot.date.checkup_date == latest_date:
+        bmi_status = classify_status("BMI", latest_snapshot.bmi)
+        if bmi_status in {"abnormal", "borderline"} and "BMI" not in seen_codes:
+            candidates.append(
+                {
+                    "code": "BMI",
+                    "name": "Body Mass Index",
+                    "value": latest_snapshot.bmi,
+                    "unit": "kg/m²",
+                    "status": bmi_status,
+                    "severity_score": health_concern_severity("BMI", latest_snapshot.bmi, bmi_status),
+                }
+            )
+
+    candidates.sort(
+        key=lambda row: (
+            0 if row["status"] == "abnormal" else 1,
+            -row["severity_score"],
+            row["name"].lower(),
+        )
+    )
+    return latest_date, candidates[:3]
+
+
+def health_concern_severity(measure_code: str, value: float | None, status: str) -> float:
+    if value is None:
+        return 0.0
+    rules = THRESHOLD_RULES[measure_code]
+    if measure_code in HIGHER_IS_BETTER:
+        boundary = rules["borderline_min"] if status == "abnormal" else rules["normal_min"]
+        return max((boundary - value) / boundary, 0.0)
+    boundary = rules["borderline_max"] if status == "abnormal" else rules["normal_max"]
+    return max((value - boundary) / boundary, 0.0)
+
+
+def build_longitudinal_health_concerns(trajectories: list[FactHealthTrajectory]) -> list[dict]:
+    rows_by_measure: dict[int, list[FactHealthTrajectory]] = defaultdict(list)
+    for row in trajectories:
+        rows_by_measure[row.measure_key].append(row)
+
+    concerns = []
+    for rows in rows_by_measure.values():
+        dated_rows = [row for row in rows if row.to_date and row.to_date.checkup_date]
+        if not dated_rows:
+            continue
+        latest = max(dated_rows, key=lambda row: row.to_date.checkup_date)
+        persistent_count = sum(row.status_transition == "abnormal_to_abnormal" for row in rows)
+        higher_risk_count = sum(row.risk_direction == "higher_risk" for row in rows)
+        latest_is_worsening = latest.risk_direction == "higher_risk"
+
+        if latest.current_status not in {"abnormal", "borderline"}:
+            continue
+        if not persistent_count and not higher_risk_count:
+            continue
+
+        if latest_is_worsening:
+            signal_key = "person.longitudinal.worsened"
+        elif persistent_count:
+            signal_key = "person.longitudinal.persistent"
+        else:
+            signal_key = "person.longitudinal.previously_worsened"
+
+        concerns.append(
+            {
+                "name": latest.measure.measure_name,
+                "code": latest.measure.measure_code,
+                "status": latest.current_status,
+                "previous_status": latest.previous_status,
+                "signal_key": signal_key,
+                "transition": latest.status_transition,
+                "transition_tag_class": transition_tag_class(latest.status_transition),
+                "from_date": latest.from_date.checkup_date,
+                "to_date": latest.to_date.checkup_date,
+                "previous_value": latest.previous_value,
+                "current_value": latest.current_value,
+                "unit": latest.measure.unit,
+                "latest_is_worsening": latest_is_worsening,
+                "persistent_count": persistent_count,
+                "higher_risk_count": higher_risk_count,
+            }
+        )
+
+    return sorted(
+        concerns,
+        key=lambda row: (
+            not row["latest_is_worsening"],
+            -row["persistent_count"],
+            -row["higher_risk_count"],
+            row["name"].lower(),
+        ),
+    )
+
+
+def transition_tag_class(status_transition: str) -> str:
+    if status_transition in {"normal_to_abnormal", "abnormal_to_abnormal"}:
+        return "is-danger"
+    if status_transition in {"borderline_to_abnormal", "normal_to_borderline"}:
+        return "is-warning"
+    if status_transition == "borderline_to_borderline":
+        return "is-warning is-light"
+    if status_transition in {
+        "normal_to_normal",
+        "abnormal_to_normal",
+        "abnormal_to_borderline",
+        "borderline_to_normal",
+    }:
+        return "is-success"
+    return "is-info is-light"
+
+
+def build_transition_chart_data(
+    trajectories: list[FactHealthTrajectory], *, concern_codes: set[str]
+) -> dict:
+    rows_by_measure: dict[int, list[FactHealthTrajectory]] = defaultdict(list)
+    all_dates: set[str] = set()
+    for row in trajectories:
+        if row.measure.measure_code not in concern_codes or not row.from_date or not row.to_date:
+            continue
+        rows_by_measure[row.measure_key].append(row)
+        all_dates.add(row.from_date.checkup_date.isoformat())
+        all_dates.add(row.to_date.checkup_date.isoformat())
+
+    series = []
+    for rows in rows_by_measure.values():
+        ordered = sorted(rows, key=lambda row: row.to_date.checkup_date)
+        statuses_by_date = {ordered[0].from_date.checkup_date.isoformat(): ordered[0].previous_status}
+        statuses_by_date.update(
+            {row.to_date.checkup_date.isoformat(): row.current_status for row in ordered}
+        )
+        series.append(
+            {
+                "code": ordered[0].measure.measure_code,
+                "name": ordered[0].measure.measure_name,
+                "data": [[checkup_date, status] for checkup_date, status in sorted(statuses_by_date.items())],
+            }
+        )
+
+    series.sort(key=lambda row: row["name"].lower())
+    return {"dates": sorted(all_dates), "series": series}
 
 
 def load_latest_snapshots() -> dict[int, FactPersonCheckupSnapshot]:

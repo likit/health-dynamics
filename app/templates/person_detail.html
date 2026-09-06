@@ -1,26 +1,124 @@
 {% extends "base.html" %}
 
-{% block title %}{{ person.full_name }} | Health Dynamics{% endblock %}
+{% block title %}{{ t('person.masked_employee') }} | Health Dynamics{% endblock %}
 
 {% block content %}
 <section class="mb-6">
-  <a class="button is-light mb-4" href="{{ url_for('main.persons') }}">Back to Persons</a>
-  <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Person Profile</p>
-  <h1 class="title is-3 mb-1">{{ person.full_name }}</h1>
-  <p class="has-text-grey mb-0">CMS {{ person.cms_code }}{% if person.employee_id %} · Employee {{ person.employee_id }}{% endif %}</p>
+  <a class="button is-light mb-4" href="{{ url_for('main.persons', lang=current_locale) }}">{{ t('person.back') }}</a>
+  <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ t('person.profile') }}</p>
+  <h1 class="title is-3 mb-1" aria-label="{{ t('person.masked_name_label') }}">••••••••</h1>
+  <p class="has-text-grey mb-0">{{ t('person.cms') }} {{ person.cms_code }}{% if person.employee_id %} · {{ t('person.employee') }} {{ person.employee_id }}{% endif %}</p>
+</section>
+
+<section class="box mb-5">
+  <div class="level mb-4">
+    <div class="level-left">
+      <div>
+        <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ t('person.latest.kicker') }}</p>
+        <h2 class="title is-4 mb-1">{{ t('person.latest.title') }}</h2>
+        <p class="has-text-grey mb-0">
+          {{ t('person.latest.description', date=latest_checkup_date.isoformat() if latest_checkup_date else t('person.latest.fallback_date')) }}
+        </p>
+      </div>
+    </div>
+  </div>
+  {% if top_health_concerns %}
+  <div class="columns is-variable is-4">
+    {% for concern in top_health_concerns %}
+    <div class="column">
+      <div class="notification {{ 'is-danger is-light' if concern.status == 'abnormal' else 'is-warning is-light' }} mb-0">
+        <span class="tag {{ 'is-danger' if concern.status == 'abnormal' else 'is-warning' }} mb-3">{{ t('person.status.' ~ concern.status) }}</span>
+        <h3 class="title is-5 mb-2">{{ metric_label(concern.code) if current_locale == 'th' else concern.name }}</h3>
+        <p class="is-size-4 has-text-weight-semibold mb-0">
+          {{ "%.2f"|format(concern.value) }}{% if concern.unit %} <span class="is-size-6">{{ concern.unit }}</span>{% endif %}
+        </p>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if latest_health_summary %}
+  <div class="message is-info is-light mt-5">
+    <div class="message-body">
+      <p class="is-size-7 has-text-weight-semibold is-uppercase mb-2">{{ t('person.ai_summary.kicker') }}</p>
+      <h3 class="title is-5 mb-2">{{ t('person.ai_summary.title') }}</h3>
+      <p class="mb-2">{{ latest_health_summary.summary_text }}</p>
+      <p class="is-size-7 has-text-grey mb-0">{{ t('person.ai_summary.saved') }}</p>
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="has-text-grey mb-0">{{ t('person.latest.none') }}</p>
+  {% endif %}
+</section>
+
+<section class="box mb-5">
+  <div class="mb-4">
+    <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ t('person.longitudinal.kicker') }}</p>
+    <h2 class="title is-4 mb-1">{{ t('person.longitudinal.title') }}</h2>
+    <p class="has-text-grey mb-0">{{ t('person.longitudinal.description') }}</p>
+  </div>
+  {% if longitudinal_concerns %}
+  {% if transition_chart.series %}
+  <div class="mb-5">
+    <h3 class="title is-5 mb-1">{{ t('person.longitudinal.chart_title') }}</h3>
+    <p class="has-text-grey mb-3">{{ t('person.longitudinal.chart_description') }}</p>
+    <div
+      id="transition-parallel-chart"
+      role="img"
+      aria-label="{{ t('person.longitudinal.chart_aria') }}"
+      style="width: 100%; height: 430px;"
+    ></div>
+  </div>
+  {% endif %}
+  <div class="table-container">
+    <table class="table is-fullwidth is-striped">
+      <thead>
+        <tr>
+          <th>{{ t('person.longitudinal.measure') }}</th>
+          <th>{{ t('person.longitudinal.pattern') }}</th>
+          <th>{{ t('person.longitudinal.latest_interval') }}</th>
+          <th>{{ t('person.longitudinal.latest_values') }}</th>
+          <th>{{ t('person.longitudinal.current_status') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for concern in longitudinal_concerns %}
+        <tr>
+          <td class="has-text-weight-semibold">{{ metric_label(concern.code) if current_locale == 'th' else concern.name }}</td>
+          <td>
+            <span class="tag {{ concern.transition_tag_class }} mb-2">{{ t('person.transition.' ~ concern.transition) }}</span>
+            <div>{{ t(concern.signal_key, previous_status=t('person.status.' ~ concern.previous_status), current_status=t('person.status.' ~ concern.status), count=concern.persistent_count, interval_label=t('person.longitudinal.interval_one' if concern.persistent_count == 1 else 'person.longitudinal.interval_many')) }}</div>
+          </td>
+          <td>{{ concern.from_date.isoformat() }} {{ t('person.longitudinal.to') }} {{ concern.to_date.isoformat() }}</td>
+          <td>
+            {{ "%.2f"|format(concern.previous_value) if concern.previous_value is not none else "-" }}
+            →
+            {{ "%.2f"|format(concern.current_value) if concern.current_value is not none else "-" }}
+            {% if concern.unit %}{{ concern.unit }}{% endif %}
+          </td>
+          <td><span class="tag {{ 'is-danger' if concern.status == 'abnormal' else 'is-warning' }}">{{ t('person.status.' ~ concern.status) }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="is-size-7 has-text-grey mt-3 mb-0">{{ t('person.longitudinal.disclaimer') }}</p>
+  {% else %}
+  <p class="has-text-grey mb-0">{{ t('person.longitudinal.none') }}</p>
+  {% endif %}
 </section>
 
 <section class="columns is-variable is-5 mb-5">
   <div class="column is-5">
     <div class="box metric-card">
-      <h2 class="title is-5">Demographics</h2>
+      <h2 class="title is-5">{{ t('person.demographics.title') }}</h2>
       <table class="table is-fullwidth">
         <tbody>
-          <tr><th>Prefix</th><td>{{ person.prefix or "-" }}</td></tr>
-          <tr><th>Gender</th><td>{{ person.gender or "-" }}</td></tr>
-          <tr><th>Department</th><td>{{ person.department or "-" }}</td></tr>
-          <tr><th>CMS Code</th><td>{{ person.cms_code }}</td></tr>
-          <tr><th>Employee ID</th><td>{{ person.employee_id or "-" }}</td></tr>
+          <tr><th>{{ t('person.demographics.prefix') }}</th><td>{{ person.prefix or "-" }}</td></tr>
+          <tr><th>{{ t('person.demographics.gender') }}</th><td>{{ person.gender or "-" }}</td></tr>
+          <tr><th>{{ t('person.demographics.department') }}</th><td>{{ person.department or "-" }}</td></tr>
+          <tr><th>{{ t('person.demographics.cms_code') }}</th><td>{{ person.cms_code }}</td></tr>
+          <tr><th>{{ t('person.demographics.employee_id') }}</th><td>{{ person.employee_id or "-" }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -29,7 +127,7 @@
     <div class="columns is-variable is-4">
       <div class="column">
         <div class="box metric-card">
-          <p class="heading has-text-grey">Latest BMI</p>
+          <p class="heading has-text-grey">{{ t('person.snapshot.latest_bmi') }}</p>
           <p class="summary-value mt-3">
             {% if latest_snapshot and latest_snapshot.bmi is not none %}
               {{ "%.2f"|format(latest_snapshot.bmi) }}
@@ -41,7 +139,7 @@
       </div>
       <div class="column">
         <div class="box metric-card">
-          <p class="heading has-text-grey">Latest Blood Pressure</p>
+          <p class="heading has-text-grey">{{ t('person.snapshot.latest_bp') }}</p>
           <p class="summary-value mt-3" style="font-size: 2rem;">
             {% if latest_snapshot and latest_snapshot.systolic_bp is not none and latest_snapshot.diastolic_bp is not none %}
               {{ "%.0f"|format(latest_snapshot.systolic_bp) }}/{{ "%.0f"|format(latest_snapshot.diastolic_bp) }}
@@ -54,19 +152,19 @@
     </div>
 
     <div class="box mt-4">
-      <h2 class="title is-5">Latest Snapshot</h2>
+      <h2 class="title is-5">{{ t('person.snapshot.title') }}</h2>
       {% if latest_snapshot %}
       <table class="table is-fullwidth">
         <tbody>
-          <tr><th>Age</th><td>{{ latest_snapshot.age if latest_snapshot.age is not none else "-" }}</td></tr>
-          <tr><th>Weight</th><td>{{ "%.2f"|format(latest_snapshot.weight) if latest_snapshot.weight is not none else "-" }}</td></tr>
-          <tr><th>Height</th><td>{{ "%.2f"|format(latest_snapshot.height) if latest_snapshot.height is not none else "-" }}</td></tr>
-          <tr><th>Checkup Date</th><td>{{ latest_snapshot.date.checkup_date.isoformat() if latest_snapshot.date else "-" }}</td></tr>
-          <tr><th>Source File</th><td>{{ latest_snapshot.source_file or "-" }}</td></tr>
+          <tr><th>{{ t('person.snapshot.age') }}</th><td>{{ latest_snapshot.age if latest_snapshot.age is not none else "-" }}</td></tr>
+          <tr><th>{{ t('person.snapshot.weight') }}</th><td>{{ "%.2f"|format(latest_snapshot.weight) if latest_snapshot.weight is not none else "-" }}</td></tr>
+          <tr><th>{{ t('person.snapshot.height') }}</th><td>{{ "%.2f"|format(latest_snapshot.height) if latest_snapshot.height is not none else "-" }}</td></tr>
+          <tr><th>{{ t('person.snapshot.date') }}</th><td>{{ latest_snapshot.date.checkup_date.isoformat() if latest_snapshot.date else "-" }}</td></tr>
+          <tr><th>{{ t('person.snapshot.source') }}</th><td>{{ latest_snapshot.source_file or "-" }}</td></tr>
         </tbody>
       </table>
       {% else %}
-      <p class="has-text-grey mb-0">No snapshot records available.</p>
+      <p class="has-text-grey mb-0">{{ t('person.snapshot.none') }}</p>
       {% endif %}
     </div>
   </div>
@@ -76,8 +174,8 @@
   <div class="level mb-3">
     <div class="level-left">
       <div>
-        <h2 class="title is-4 mb-1">Laboratory Values</h2>
-        <p class="has-text-grey mb-0">All recorded laboratory measurements for this person.</p>
+        <h2 class="title is-4 mb-1">{{ t('person.labs.title') }}</h2>
+        <p class="has-text-grey mb-0">{{ t('person.labs.description') }}</p>
       </div>
     </div>
   </div>
@@ -85,12 +183,12 @@
     <table id="measurements-table" class="table is-fullwidth is-striped is-hoverable">
       <thead>
         <tr>
-          <th>Checkup Date</th>
-          <th>Measure Code</th>
-          <th>Measure Name</th>
-          <th>Value</th>
-          <th>Unit</th>
-          <th>Source File</th>
+          <th>{{ t('person.labs.date') }}</th>
+          <th>{{ t('person.labs.code') }}</th>
+          <th>{{ t('person.labs.name') }}</th>
+          <th>{{ t('person.labs.value') }}</th>
+          <th>{{ t('person.labs.unit') }}</th>
+          <th>{{ t('person.labs.source') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -98,7 +196,7 @@
         <tr>
           <td>{{ measurement.date.checkup_date.isoformat() if measurement.date else "-" }}</td>
           <td>{{ measurement.measure.measure_code }}</td>
-          <td>{{ measurement.measure.measure_name }}</td>
+          <td>{{ metric_label(measurement.measure.measure_code) if current_locale == 'th' else measurement.measure.measure_name }}</td>
           <td>
             {% if measurement.value_numeric is not none %}
               {{ measurement.value_numeric }}
@@ -117,14 +215,94 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
 <script>
   $(function () {
     $("#measurements-table").DataTable({
       order: [[0, "desc"], [1, "asc"]],
       language: {
-        search: "Filter labs:"
+        search: {{ t('person.labs.filter')|tojson }}
       }
     });
+
+    const chartElement = document.getElementById("transition-parallel-chart");
+    if (chartElement && window.echarts) {
+      const rawChart = {{ transition_chart|tojson }};
+      const statusRank = { normal: 0, borderline: 1, abnormal: 2, unknown: 3 };
+      const statusLabels = [
+        {{ t('person.status.normal')|tojson }},
+        {{ t('person.status.borderline')|tojson }},
+        {{ t('person.status.abnormal')|tojson }},
+        {{ t('person.status.unknown')|tojson }}
+      ];
+      const measureLabels = {
+        {% for row in transition_chart.series %}
+        {{ row.code|tojson }}: {{ (metric_label(row.code) if current_locale == 'th' else row.name)|tojson }}{% if not loop.last %},{% endif %}
+        {% endfor %}
+      };
+      const chart = echarts.init(chartElement);
+      chart.setOption({
+        animationDuration: 700,
+        color: ["#dc2626", "#d97706", "#2563eb", "#7c3aed", "#0f766e", "#db2777"],
+        tooltip: {
+          trigger: "item",
+          formatter: function (item) {
+            const lines = [item.marker + item.seriesName];
+            rawChart.dates.forEach(function (date, index) {
+              const value = item.value[index];
+              if (value !== null && value !== undefined) {
+                lines.push(date + ": " + statusLabels[Math.round(value)]);
+              }
+            });
+            return lines.join("<br>");
+          }
+        },
+        legend: { type: "scroll", top: 0 },
+        parallel: {
+          left: 80,
+          right: 80,
+          top: 75,
+          bottom: 35,
+          parallelAxisDefault: {
+            type: "value",
+            inverse: true,
+            min: -0.35,
+            max: 3.35,
+            interval: 1,
+            nameLocation: "end",
+            nameGap: 18,
+            axisLabel: {
+              fontWeight: 600,
+              formatter: function (value) {
+                return statusLabels[Math.round(value)] || "";
+              }
+            },
+            splitLine: { show: true, lineStyle: { color: "#e5e7eb" } }
+          }
+        },
+        parallelAxis: rawChart.dates.map(function (date, index) {
+          return { dim: index, name: date };
+        }),
+        series: rawChart.series.map(function (row, seriesIndex) {
+          const laneOffset = (seriesIndex - (rawChart.series.length - 1) / 2) * 0.09;
+          const statusByDate = {};
+          row.data.forEach(function (point) { statusByDate[point[0]] = point[1]; });
+          return {
+            name: measureLabels[row.code] || row.name,
+            type: "parallel",
+            smooth: true,
+            lineStyle: { width: 4, opacity: 0.8 },
+            emphasis: { focus: "series", lineStyle: { width: 5 } },
+            inactiveOpacity: 0.08,
+            activeOpacity: 1,
+            data: [rawChart.dates.map(function (date) {
+              return statusByDate[date] === undefined ? null : statusRank[statusByDate[date]] + laneOffset;
+            })]
+          };
+        })
+      });
+      window.addEventListener("resize", function () { chart.resize(); });
+    }
   });
 </script>
 {% endblock %}
