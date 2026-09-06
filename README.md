@@ -209,9 +209,19 @@ python test_mssql_connection.py
 To inspect an Excel file without loading it into the database, run
 `python etl/explore_excel.py /path/to/workbook.xlsx`.
 
-## Local LLM
+## LLM configuration
 
-Health Dynamics can connect to a local Ollama model through an OpenAI-compatible API.
+Health Dynamics prefers the Typhoon API when `SCB_TYPHOON_API_KEY` is configured. If the key is blank or unavailable, it uses a local Ollama model through an OpenAI-compatible API.
+
+To use Typhoon, set the following values in `.env`:
+
+```dotenv
+SCB_TYPHOON_API_KEY=your_api_key
+TYPHOON_BASE_URL=https://api.opentyphoon.ai/v1
+TYPHOON_MODEL=typhoon-v2.5-30b-a3b-instruct
+```
+
+To use the local fallback:
 
 1. Install Ollama from [ollama.com](https://ollama.com/).
 2. Pull the configured model:
@@ -226,7 +236,7 @@ ollama pull ministral-3:3b
 cp .env.example .env
 ```
 
-4. Ensure `.env` contains the local LLM settings:
+4. Leave `SCB_TYPHOON_API_KEY` blank and ensure `.env` contains the local LLM settings:
 
 ```dotenv
 LOCAL_LLM_BASE_URL=http://localhost:11434/v1
@@ -241,6 +251,6 @@ LOCAL_LLM_API_KEY=ollama
 python analytics/llm_client.py
 ```
 
-The test command loads environment variables from `.env`, connects to the configured local model, and asks it to summarize the health dashboard in one paragraph.
+The test command loads environment variables from `.env`, selects Typhoon when its key is available (otherwise the local model), and asks it to summarize the health dashboard in one paragraph.
 
 The ETL and analytics layers are now implemented as local rebuild scripts for the SQLite app database and derived analytics tables. The future interpretation architecture above still describes the intended long-term governance model, but the current codebase already uses those scripts for reproducible data loading and derived-table generation.

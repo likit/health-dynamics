@@ -1,6 +1,7 @@
 Flask==3.1.1
 Flask-SQLAlchemy==3.1.1
 python-dotenv==1.1.1
+certifi==2026.7.22
 SQLAlchemy==2.0.41
 psycopg[binary]==3.2.13
 pyodbc==5.2.0

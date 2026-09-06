@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import ssl
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib import error, request
+
+import certifi
 
 try:
     from dotenv import load_dotenv
@@ -69,7 +72,12 @@ class LocalLLMClient:
         )
 
         try:
-            with request.urlopen(http_request, timeout=self.timeout_seconds) as response:
+            tls_context = ssl.create_default_context(cafile=certifi.where())
+            with request.urlopen(
+                http_request,
+                timeout=self.timeout_seconds,
+                context=tls_context,
+            ) as response:
                 response_body = response.read().decode("utf-8")
                 logger.info("Local LLM call succeeded for model=%s", self.model)
         except error.HTTPError as exc:
@@ -81,7 +89,8 @@ class LocalLLMClient:
                     "The local LLM request timed out. Confirm Ollama is running and the model can respond in time."
                 ) from exc
             raise LocalLLMError(
-                "Could not connect to the local LLM endpoint. Confirm Ollama is running and LOCAL_LLM_BASE_URL is correct."
+                f"Could not connect to the configured LLM endpoint at {self.base_url}. "
+                "Check network access and the configured base URL."
             ) from exc
         except TimeoutError as exc:
             raise LocalLLMError(
@@ -165,6 +174,16 @@ def build_client(
     model: str | None = None,
     api_key: str | None = None,
 ) -> LocalLLMClient:
+    typhoon_api_key = Config.SCB_TYPHOON_API_KEY.strip()
+    if typhoon_api_key:
+        logger.info("Using Typhoon LLM model=%s", Config.TYPHOON_MODEL)
+        return LocalLLMClient(
+            base_url=Config.TYPHOON_BASE_URL,
+            model=Config.TYPHOON_MODEL,
+            api_key=typhoon_api_key,
+        )
+
+    logger.info("Typhoon API key is not configured; using the local LLM")
     return LocalLLMClient(
         base_url=base_url or Config.LOCAL_LLM_BASE_URL,
         model=model or Config.LOCAL_LLM_MODEL,
