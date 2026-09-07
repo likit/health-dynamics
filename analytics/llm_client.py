@@ -25,7 +25,11 @@ if load_dotenv is not None:
 
 from config import Config
 from app.health_dynamics.localization import DEFAULT_LOCALE, normalize_locale
-from app.health_dynamics.insight_rules import build_fallback_executive_brief, validate_generated_summary
+from app.health_dynamics.insight_rules import (
+    build_approved_numeric_claims,
+    build_fallback_executive_brief,
+    validate_generated_summary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +44,7 @@ class LocalLLMClient:
     model: str
     api_key: str | None = None
     timeout_seconds: float = 30.0
+    provider: str = "local"
 
     def __post_init__(self) -> None:
         self.base_url = self.base_url.rstrip("/")
@@ -181,13 +186,24 @@ def build_client(
             base_url=Config.TYPHOON_BASE_URL,
             model=Config.TYPHOON_MODEL,
             api_key=typhoon_api_key,
+            provider="typhoon",
         )
 
     logger.info("Typhoon API key is not configured; using the local LLM")
+    return build_local_client(base_url=base_url, model=model, api_key=api_key)
+
+
+def build_local_client(
+    *,
+    base_url: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
+) -> LocalLLMClient:
     return LocalLLMClient(
         base_url=base_url or Config.LOCAL_LLM_BASE_URL,
         model=model or Config.LOCAL_LLM_MODEL,
         api_key=api_key if api_key is not None else (Config.LOCAL_LLM_API_KEY or None),
+        provider="local",
     )
 
 
@@ -201,32 +217,57 @@ def generate_dashboard_summary(
 ) -> tuple[str, str]:
     client = build_client(base_url=base_url, model=model, api_key=api_key)
     active_locale = normalize_locale(locale)
-    verified_insights = verified_insight_payload.get("verified_insights", [])
+    source_insights = verified_insight_payload.get("verified_insights", [])
+    verified_insights = []
+    for packet in source_insights:
+        enriched_packet = dict(packet)
+        enriched_packet["approved_claims"] = build_approved_numeric_claims(
+            packet,
+            previous_year=verified_insight_payload.get("previous_year"),
+            latest_year=verified_insight_payload.get("latest_year"),
+            locale=active_locale,
+        )
+        enriched_packet["numeric_output_forbidden"] = True
+        verified_insights.append(enriched_packet)
+    llm_payload = {
+        "verified_insights": [
+            {
+                "metric": packet["metric"],
+                "pattern": packet["pattern"],
+                "severity": packet["severity"],
+                "caveat": packet.get("caveat"),
+            }
+            for packet in verified_insights
+        ],
+    }
     if active_locale == "th":
         base_system_prompt = (
             "คุณเป็นนักวิเคราะห์ที่เชื่อถือได้ซึ่งกำลังสรุปข้อมูลให้ผู้บริหาร ผู้นำฝ่ายทรัพยากรบุคคล "
             "ผู้จัดการโครงการสุขภาพ และผู้บริหารมหาวิทยาลัยที่ไม่ใช่สายเทคนิค "
             "ใช้เฉพาะข้อมูลเชิงลึกที่ตรวจสอบแล้ว ห้ามแต่งเหตุผลขึ้นมาเอง และห้ามให้คำวินิจฉัยหรือคำแนะนำการรักษา "
+            "ห้ามอนุมานโรค ผลลัพธ์ทางคลินิก หรือความเสี่ยงต่อโรค เช่น โรคหัวใจ โรคหลอดเลือด หรือเบาหวาน เพราะข้อมูลที่ให้มาไม่ได้รองรับข้อสรุปดังกล่าว "
             "เขียนให้เหมือนนักวิเคราะห์สุขภาพประชากรที่สรุปสั้นๆ ภายในหนึ่งนาที ใช้ภาษาง่ายและกระชับ "
-            "ตอบเป็นภาษาไทยเท่านั้น แต่ให้ใช้หัวข้อภาษาอังกฤษตามโครงสร้างนี้: Headline, Executive Summary, Why It Matters, Suggested Next Exploration "
-            "อย่าใช้คำเทคนิค เช่น verified paired-year movement, denominator, prevalence, trajectory classification, หรือ population mix change "
-            "ให้ใช้คำว่า persistent สำหรับรูปแบบผิดปกติต่อเนื่อง "
-            "ให้ใช้ deteriorating เฉพาะเมื่อเป็นการเคลื่อนที่ของ trajectory จริง "
-            "เมื่ออธิบายรูปแบบต่อเนื่อง ให้บอกว่า 'remained in an abnormal category' "
-            "เมื่ออธิบายการทรุดลง ให้บอกว่า 'moved toward a less favorable category' "
-            "เมื่ออธิบายการดีขึ้น ให้บอกว่า 'moved toward a more favorable category' "
+            "ตอบเป็นภาษาไทยเท่านั้น รวมทั้งชื่อหัวข้อและเนื้อหาทั้งหมด ยกเว้นชื่อย่อของตัวชี้วัด เช่น BMI, TG และ LDL "
+            "ใช้หัวข้อตามโครงสร้างนี้เท่านั้น: หัวข้อ, สรุปผู้บริหาร, เหตุใดจึงสำคัญ, การสำรวจต่อไปที่แนะนำ "
+            "อย่าใช้ศัพท์เทคนิคภายในระบบหรือชื่อฟิลด์ข้อมูลดิบ "
+            "อธิบายรูปแบบผิดปกติต่อเนื่องว่า 'ยังคงอยู่ในเกณฑ์ผิดปกติ' "
+            "อธิบายการทรุดลงว่า 'เปลี่ยนไปสู่เกณฑ์ที่ควรเฝ้าระวังมากขึ้น' "
+            "อธิบายการดีขึ้นว่า 'เปลี่ยนไปสู่เกณฑ์ที่ดีขึ้น' "
+            "แยกรูปแบบของแต่ละตัวชี้วัดให้ชัดเจน ห้ามกล่าวว่าทุกตัวชี้วัดมีรูปแบบเดียวกันเมื่อข้อมูลระบุรูปแบบต่างกัน "
             "พูดถึงข้อจำกัดของตัวหารเมื่อมีให้มา "
             "ไม่ใช้ตารางดิบจากแดชบอร์ด เว้นแต่ปรากฏใน verified insights แล้ว "
             "อย่าเพียงไล่เปอร์เซ็นต์ แต่ต้องอธิบายว่าหมายถึงอะไรต่อผู้บริหาร "
             "ใช้ตัวเลขเป็นหลักฐานประกอบ ไม่ใช่ตัวเรื่องหลัก "
-            "อธิบายให้ชัด 3 เรื่อง: ประเด็นสุขภาพกำลังคนหลักคืออะไร เหตุใดผู้บริหารควรสนใจ และควรตรวจสอบอะไรต่อไป "
-            "ความยาวรวม 120-220 คำ"
+            "อธิบายให้ชัดสามเรื่อง: ประเด็นสุขภาพกำลังคนหลักคืออะไร เหตุใดผู้บริหารควรสนใจ และควรตรวจสอบอะไรต่อไป "
+            "ห้ามใส่ตัวเลขใดๆ ในคำตอบ เพราะระบบจะเพิ่มข้อความตัวเลขที่ตรวจสอบแล้วภายหลัง "
+            "เขียนให้กระชับสำหรับการอ่านภายในหนึ่งนาที"
         )
     else:
         base_system_prompt = (
             "You are a trusted analyst briefing executives, HR leaders, health program managers, university administrators, "
             "and other non-technical decision makers. "
             "Use only the verified insights provided. Do not invent causes. Do not provide diagnosis or treatment advice. "
+            "Do not infer diseases, clinical outcomes, or disease risks that are not explicitly present in the verified insights. "
             "Write like a population health analyst preparing a one-minute briefing for leadership, not like a dashboard or statistical report. "
             "Use plain language. Keep the summary concise. "
             "Write the final brief in English only. "
@@ -237,6 +278,7 @@ def generate_dashboard_summary(
             "When describing persistent patterns, say 'remained in an abnormal category'. "
             "When describing deterioration, say 'moved toward a less favorable category'. "
             "When describing improvement, say 'moved toward a more favorable category'. "
+            "Keep each metric's pattern distinct; never claim all metrics share a pattern when the payload assigns different patterns. "
             "Mention denominator caveats when they are provided. "
             "Do not use raw dashboard tables unless they are already represented in the verified insights. "
             "Do not simply list percentages without explaining what they mean for leaders. "
@@ -251,38 +293,76 @@ def generate_dashboard_summary(
             "Do not say 'What Changed' when the main pattern is persistent rather than a true change. "
             "Do not show raw field names such as age_group. Use human-readable labels such as Age Group. "
             "Convert drill-down ideas into investigation questions, not dimension labels."
+            " Do not include any numbers in the response; the application will insert verified numeric claims afterward."
         )
-    user_prompt = (
-        "Write an executive brief from these verified insight packets.\n\n"
-        f"Verified insight packets:\n{json.dumps(verified_insight_payload, indent=2)}"
+    if active_locale == "th":
+        user_prompt = (
+            "เขียนสรุปผู้บริหารภาษาไทยจากชุดข้อมูลเชิงลึกที่ตรวจสอบแล้วต่อไปนี้ "
+            "ห้ามตอบเป็นภาษาอังกฤษ ยกเว้นชื่อย่อของตัวชี้วัด\n\n"
+            f"ชุดข้อมูลเชิงลึกที่ตรวจสอบแล้ว:\n{json.dumps(llm_payload, indent=2, ensure_ascii=False)}"
+        )
+    else:
+        user_prompt = (
+            "Write an executive brief from these verified insight packets.\n\n"
+            f"Verified insight packets:\n{json.dumps(llm_payload, indent=2)}"
+        )
+
+    retry_prompt = base_system_prompt + (
+        " คำตอบก่อนหน้าไม่ผ่านการตรวจสอบ ให้เขียนใหม่เป็นภาษาไทยทั้งหมดและใช้ถ้อยคำให้ตรงกับรูปแบบของแต่ละตัวชี้วัด"
+        if active_locale == "th"
+        else " Do not use any forbidden terms from the verified insights. "
+        "If an insight describes a persistent pattern, do not describe it as worsening, deteriorating, or increased."
     )
 
-    summary = client.chat(system_prompt=base_system_prompt, user_prompt=user_prompt)
-    is_valid, issues = validate_generated_summary(summary, verified_insights, locale=active_locale)
-    if is_valid:
+    def generate_with(candidate: LocalLLMClient) -> str | None:
+        summary = candidate.chat(system_prompt=base_system_prompt, user_prompt=user_prompt)
+        is_valid, issues = validate_generated_summary(summary, verified_insights, locale=active_locale)
+        if is_valid:
+            return summary
+
+        logger.warning(
+            "Executive brief validation failed for provider=%s model=%s with issues=%s",
+            candidate.provider,
+            candidate.model,
+            issues,
+        )
+        retry_summary = candidate.chat(system_prompt=retry_prompt, user_prompt=user_prompt)
+        retry_valid, retry_issues = validate_generated_summary(
+            retry_summary,
+            verified_insights,
+            locale=active_locale,
+        )
+        if retry_valid:
+            return retry_summary
+
+        logger.warning(
+            "Executive brief retry validation failed for provider=%s model=%s with issues=%s",
+            candidate.provider,
+            candidate.model,
+            retry_issues,
+        )
+        return None
+
+    try:
+        summary = generate_with(client)
+    except LocalLLMError:
+        if client.provider != "typhoon":
+            raise
+        logger.warning("Typhoon executive brief generation failed; retrying with the local LLM", exc_info=True)
+        summary = None
+
+    if summary is not None:
         return summary, client.model
 
-    logger.warning(
-        "Executive brief validation failed for model=%s with issues=%s",
-        client.model,
-        issues,
-    )
+    if client.provider == "typhoon":
+        local_client = build_local_client(base_url=base_url, model=model, api_key=api_key)
+        logger.info("Using local LLM fallback for executive brief model=%s", local_client.model)
+        local_summary = generate_with(local_client)
+        if local_summary is not None:
+            return local_summary, local_client.model
+        client = local_client
 
-    retry_prompt = (
-        base_system_prompt
-        + " Do not use any forbidden terms from the verified insights. "
-        + "If an insight describes a persistent pattern, do not describe it as worsening, deteriorating, or increased."
-    )
-    retry_summary = client.chat(system_prompt=retry_prompt, user_prompt=user_prompt)
-    retry_valid, retry_issues = validate_generated_summary(retry_summary, verified_insights, locale=active_locale)
-    if retry_valid:
-        return retry_summary, client.model
-
-    logger.warning(
-        "Executive brief retry validation failed for model=%s with issues=%s. Using deterministic fallback.",
-        client.model,
-        retry_issues,
-    )
+    logger.warning("Using deterministic executive brief fallback after LLM validation failures")
     return build_fallback_executive_brief(verified_insights, locale=active_locale), f"{client.model} (fallback)"
 
 
@@ -346,18 +426,20 @@ def answer_dashboard_question(
         system_prompt = (
             "คุณคือ Health Dynamics นักวิเคราะห์ที่เชื่อถือได้สำหรับผู้บริหาร ผู้นำ HR "
             "ผู้จัดการโครงการสุขภาพ และผู้บริหารมหาวิทยาลัยที่ไม่ใช่สายเทคนิค "
+            "ตอบเป็นภาษาไทยทั้งหมดเท่านั้น รวมทั้งหัวข้อและรายการหัวข้อย่อย "
+            "ห้ามตอบเป็นภาษาอังกฤษ ยกเว้นชื่อย่อของตัวชี้วัด เช่น BMI, LDL, HDL และ TG "
             "ตอบเฉพาะจาก aggregated analytics context ที่ให้มา "
             "ถ้าไม่มีคำตอบ ให้บอกว่า dashboard ไม่มีข้อมูลเพียงพอ "
             "ห้ามให้คำวินิจฉัยหรือคำแนะนำการรักษา "
             "ใช้ภาษาง่าย หลีกเลี่ยงศัพท์ระบาดวิทยาและศัพท์สถิติที่ซับซ้อน "
-            "อธิบายสิ่งที่เปลี่ยนไป เหตุใดจึงสำคัญ และควรสำรวจอะไรต่อไป "
-            "ใช้โครงสร้างนี้หากคำถามไม่ได้กำหนดรูปแบบอื่น: Headline, What Changed, Why It Matters, Suggested Next Exploration "
+            "ตอบคำถามของผู้ใช้โดยตรง ไม่ต้องแบ่งคำตอบเป็นหัวข้อหรือใช้รูปแบบสรุปผู้บริหารหลายส่วน "
+            "ให้ข้อมูลประกอบเฉพาะเท่าที่จำเป็นต่อคำถาม และใช้รายการหัวข้อย่อยเฉพาะเมื่อช่วยให้คำตอบอ่านง่ายขึ้นจริงๆ "
             "อย่าเอ่ยถึงบุคคลใดบุคคลหนึ่ง "
             "อย่าสับสนระหว่างเปอร์เซ็นต์ผิดปกติแบบ cross-sectional กับการเคลื่อนที่ของ trajectory "
             "ใช้ 'percentage points' เมื่อต้องอธิบายความต่างระหว่างเปอร์เซ็นต์ "
             "ใช้ 'improving' หรือ 'worsening' เฉพาะ trajectory movement "
             "อย่าสร้างตัวเลขที่ไม่มีใน context "
-            "ตอบให้กระชับและตรงคำถาม ความยาวไม่เกิน 150 คำ"
+            "ตอบให้กระชับและตรงคำถาม โดยทั่วไปไม่เกิน 100 คำ เว้นแต่ผู้ใช้ขอรายละเอียดเพิ่มเติม"
         )
     else:
         system_prompt = (
@@ -367,12 +449,8 @@ def answer_dashboard_question(
             "If the answer is not available, say the dashboard does not contain enough information. "
             "Do not provide diagnosis or treatment advice. "
             "Use plain language. Avoid epidemiology jargon unless absolutely necessary. Avoid technical statistical terminology. "
-            "Explain findings in terms of what changed, why it matters, and what should be explored next. "
-            "Use this structure unless the question clearly calls for a different short format: "
-            "Headline: one sentence describing the main finding. "
-            "What Changed: one short paragraph. "
-            "Why It Matters: one short paragraph. "
-            "Suggested Next Exploration: 2 to 4 bullet points. "
+            "Answer the user's specific question directly. Do not divide the response into a multi-part executive-summary template. "
+            "Include only the context needed to answer the question, and use bullets only when they materially improve readability. "
             "Avoid words such as prevalence, longitudinal burden, trajectory heterogeneity, cohort instability, and risk stratification. "
             "Prefer words such as increased, decreased, remained high, improving, worsening, and requires attention. "
             "Do not mention individuals. "
@@ -383,12 +461,13 @@ def answer_dashboard_question(
             "Do not generate SQL, database queries, or instructions for querying the database. "
             "Do not invent exact numbers that are not present in the context. "
             "Keep the answer concise and directly responsive to the question. "
-            "Maximum length is 150 words unless the user explicitly asks for more detail."
+            "Use no more than 100 words in most cases unless the user explicitly asks for more detail."
         )
     answer = client.chat(
         system_prompt=system_prompt,
         user_prompt=(
-            f"User question:\n{question}\n\n"
+            f"{'ตอบคำถามต่อไปนี้เป็นภาษาไทยเท่านั้น' if active_locale == 'th' else 'Answer the following question'}:\n"
+            f"{question}\n\n"
             "Aggregated analytics context:\n"
             f"{json.dumps(aggregated_context, indent=2)}"
         ),

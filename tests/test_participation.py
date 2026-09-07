@@ -152,13 +152,14 @@ class ParticipationAnalysisTestCase(unittest.TestCase):
             "Some values are suppressed for privacy, so a full participation interpretation is not shown.",
         )
 
-    def test_dashboard_route_renders_participation_section(self) -> None:
-        response = self.client.get("/dashboard?lang=en")
+    def test_dashboard_evidence_route_renders_participation_section(self) -> None:
+        response = self.client.get("/dashboard/evidence?lang=en")
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn("Participation Dynamics", html)
         self.assertIn("Participation-Aware BMI Comparison", html)
         self.assertIn("Percentages are calculated from available results only", html)
+        self.assertNotIn("Your Population Health Analyst", html)
 
     def test_participation_drilldown_route_renders(self) -> None:
         response = self.client.get("/dashboard/participation?measure=BMI&lang=en")

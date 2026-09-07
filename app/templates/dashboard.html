@@ -1,5 +1,40 @@
 {% extends "base.html" %}
 
+{% macro archetype_analysis() %}
+<section class="mb-5">
+  <div class="box section-card executive-hero">
+    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.archetypes.kicker }}</p>
+    <h2 class="title is-3 mb-1">{{ dashboard_copy.archetypes.title }}</h2>
+    {% if archetype_summary.available %}
+    <p class="table-caption mb-4">{{ dashboard_copy.archetypes.description }}</p>
+    <div class="columns is-variable is-4">
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.archetypes.most_common }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.distribution[0].archetype }}</p>
+          <p class="has-text-grey mb-0">{{ dashboard_copy.archetypes.records.format(count=archetype_summary.distribution[0].count) }}</p>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.archetypes.top_progressive }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.progressive_deterioration_measures[0].measure if archetype_summary.progressive_deterioration_measures else "-" }}</p>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.archetypes.top_chronic }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.chronic_high_risk_measures[0].measure if archetype_summary.chronic_high_risk_measures else "-" }}</p>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <p class="table-caption mb-0">{{ archetype_summary.message }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
 {% block title %}{{ dashboard_copy.page_title }} | Health Dynamics{% endblock %}
 
 {% block extra_head %}
@@ -108,11 +143,6 @@
     font-size: 0.9rem;
   }
 
-  .exploration-result-panel pre {
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-
   .executive-hero {
     background: linear-gradient(145deg, rgba(15, 118, 110, 0.12), rgba(255, 255, 255, 0.98));
     border: 1px solid rgba(15, 118, 110, 0.18);
@@ -134,6 +164,14 @@
 {% endblock %}
 
 {% block content %}
+{% if evidence_only %}
+<section class="mb-5">
+  <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.supporting_evidence.kicker }}</p>
+  <h1 class="title is-2 mb-3">{{ dashboard_copy.supporting_evidence.title }}</h1>
+  <p class="table-caption mb-4">{{ dashboard_copy.supporting_evidence.description }}</p>
+  <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale) }}">{{ dashboard_copy.supporting_evidence.back }}</a>
+</section>
+{% else %}
 <section class="mb-5">
   <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.page_kicker }}</p>
   <h1 class="title is-2 mb-3">Health Dynamics</h1>
@@ -144,6 +182,9 @@
   </div>
 </section>
 
+{% endif %}
+
+{% if not evidence_only %}
 <section class="mb-5">
   <div class="card brief-card executive-hero">
     <div class="card-content">
@@ -174,9 +215,7 @@
 
           <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.executive_summary }}</h3>
           <p style="white-space: pre-line;">{{ persisted_executive_brief.executive_summary }}</p>
-
-          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.why_it_matters }}</h3>
-          <p style="white-space: pre-line;">{{ persisted_executive_brief.why_it_matters }}</p>
+          <p class="mt-3" style="white-space: pre-line;">{{ persisted_executive_brief.why_it_matters }}</p>
 
           <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.recommended_next_exploration }}</h3>
         </div>
@@ -212,7 +251,10 @@
     </div>
   </div>
 </section>
+{{ archetype_analysis() }}
+{% endif %}
 
+{% if evidence_only %}
 <section class="mb-5">
   <div class="level mb-3">
     <div class="level-left">
@@ -357,7 +399,9 @@
   {% endif %}
   {% endif %}
 </section>
+{% endif %}
 
+{% if not evidence_only %}
 <section class="mb-5">
   <div class="card ai-summary-card ask-ai-card">
     <div class="card-content">
@@ -394,69 +438,14 @@
 </section>
 
 <section class="mb-5">
-  <div class="card brief-card">
-    <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.recommendation.kicker }}</p>
-          <h2 class="title is-4 mb-3">{{ dashboard_copy.recommendation.title }}</h2>
-      <div class="buttons">
-        {% if persisted_executive_brief.available and persisted_executive_brief.exploration_actions %}
-          {% for action in persisted_executive_brief.exploration_actions %}
-          <a
-            class="button is-light"
-            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale) }}"
-          >{{ action.label }}</a>
-          {% endfor %}
-        {% else %}
-          {% for item in executive_brief.recommended_next_exploration %}
-          <span class="tag is-light is-medium">{{ item }}</span>
-          {% endfor %}
-        {% endif %}
-      </div>
-    </div>
+  <div class="box section-card has-text-centered">
+    <p class="table-caption mb-3">{{ dashboard_copy.supporting_evidence.description }}</p>
+    <a class="button is-link is-light" href="{{ url_for('main.dashboard_evidence', lang=current_locale) }}">{{ dashboard_copy.supporting_evidence.open }}</a>
   </div>
 </section>
+{% endif %}
 
-<section class="mb-5">
-  <div class="card brief-card exploration-result-panel">
-    <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.recommendation.kicker }}</p>
-      <h2 class="title is-4 mb-3">{{ dashboard_copy.recommendation.title }}</h2>
-      <div id="exploration-status" class="has-text-grey mb-3">{{ dashboard_copy.ask_ai.description }}</div>
-      <div id="exploration-warning" class="notification is-warning is-light is-hidden"></div>
-      <div id="exploration-error" class="notification is-danger is-light is-hidden"></div>
-
-      <div id="exploration-answer-panel" class="box has-background-light is-hidden">
-        <h3 class="title is-6 mb-2">{{ dashboard_copy.brief.headline }}</h3>
-        <div id="exploration-answer" class="content"></div>
-      </div>
-
-      <div id="exploration-chart-panel" class="box is-hidden">
-        <h3 class="title is-6 mb-2">Chart</h3>
-        <pre id="exploration-chart" class="mb-0"></pre>
-      </div>
-
-      <div id="exploration-table-panel" class="box is-hidden">
-        <h3 class="title is-6 mb-2">Table</h3>
-        <div class="table-container">
-          <table id="exploration-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
-            <thead></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="exploration-evidence-panel" class="box is-hidden">
-        <h3 class="title is-6 mb-2">Evidence</h3>
-        <div id="exploration-evidence" class="content"></div>
-      </div>
-
-      <div id="exploration-next-panel" class="box is-hidden">
-        <h3 class="title is-6 mb-2">Suggested Next Questions</h3>
-        <div id="exploration-next-questions" class="buttons"></div>
-      </div>
-    </div>
-  </div>
-</section>
+{% if evidence_only %}
 
 <section class="mb-5">
   <div class="level mb-3">
@@ -832,39 +821,6 @@
 
 <section class="mb-5">
   <div class="box section-card">
-    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Archetypes</p>
-    <h2 class="title is-3 mb-1">Archetypes</h2>
-    {% if archetype_summary.available %}
-    <p class="table-caption mb-4">Common long-term patterns help explain which measures are improving, worsening, or staying high over time.</p>
-    <div class="columns is-variable is-4">
-      <div class="column is-4">
-        <div class="box risk-card">
-          <p class="heading has-text-grey">Most Common Archetype</p>
-          <p class="title is-5 mt-3">{{ archetype_summary.distribution[0].archetype }}</p>
-          <p class="has-text-grey mb-0">{{ archetype_summary.distribution[0].count }} records</p>
-        </div>
-      </div>
-      <div class="column is-4">
-        <div class="box risk-card">
-          <p class="heading has-text-grey">Top Progressive Measure</p>
-          <p class="title is-5 mt-3">{{ archetype_summary.progressive_deterioration_measures[0].measure if archetype_summary.progressive_deterioration_measures else "-" }}</p>
-        </div>
-      </div>
-      <div class="column is-4">
-        <div class="box risk-card">
-          <p class="heading has-text-grey">Top Chronic High-Risk Measure</p>
-          <p class="title is-5 mt-3">{{ archetype_summary.chronic_high_risk_measures[0].measure if archetype_summary.chronic_high_risk_measures else "-" }}</p>
-        </div>
-      </div>
-    </div>
-    {% else %}
-    <p class="table-caption mb-0">{{ archetype_summary.message }}</p>
-    {% endif %}
-  </div>
-</section>
-
-<section class="mb-5">
-  <div class="box section-card">
     <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Forecast</p>
     <h2 class="title is-3 mb-1">Forecast</h2>
     {% if forecast_summary.available %}
@@ -930,6 +886,7 @@
     {% endif %}
   </div>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block extra_scripts %}
@@ -985,6 +942,7 @@
     });
     {% endif %}
 
+    {% if not evidence_only %}
     const regenerateExecutiveBriefButton = document.getElementById("regenerate-executive-brief-button");
     const askButton = document.getElementById("ask-ai-button");
     const askInput = document.getElementById("ask-ai-question");
@@ -992,81 +950,6 @@
     const askErrorElement = document.getElementById("ask-ai-error");
     const askOutputElement = document.getElementById("ask-ai-output");
     const placeholderButtons = Array.from(document.querySelectorAll("[data-placeholder-question]"));
-    const explorationButtons = Array.from(document.querySelectorAll(".exploration-button"));
-    const explorationStatus = document.getElementById("exploration-status");
-    const explorationWarning = document.getElementById("exploration-warning");
-    const explorationError = document.getElementById("exploration-error");
-    const explorationAnswerPanel = document.getElementById("exploration-answer-panel");
-    const explorationAnswer = document.getElementById("exploration-answer");
-    const explorationChartPanel = document.getElementById("exploration-chart-panel");
-    const explorationChart = document.getElementById("exploration-chart");
-    const explorationTablePanel = document.getElementById("exploration-table-panel");
-    const explorationTable = document.getElementById("exploration-table");
-    const explorationEvidencePanel = document.getElementById("exploration-evidence-panel");
-    const explorationEvidence = document.getElementById("exploration-evidence");
-    const explorationNextPanel = document.getElementById("exploration-next-panel");
-    const explorationNextQuestions = document.getElementById("exploration-next-questions");
-
-    function resetExplorationPanels() {
-      explorationWarning.classList.add("is-hidden");
-      explorationWarning.textContent = "";
-      explorationError.classList.add("is-hidden");
-      explorationError.textContent = "";
-      explorationAnswerPanel.classList.add("is-hidden");
-      explorationAnswer.innerHTML = "";
-      explorationChartPanel.classList.add("is-hidden");
-      explorationChart.textContent = "";
-      explorationTablePanel.classList.add("is-hidden");
-      explorationTable.querySelector("thead").innerHTML = "";
-      explorationTable.querySelector("tbody").innerHTML = "";
-      explorationEvidencePanel.classList.add("is-hidden");
-      explorationEvidence.innerHTML = "";
-      explorationNextPanel.classList.add("is-hidden");
-      explorationNextQuestions.innerHTML = "";
-    }
-
-    function renderExplorationTable(tableData) {
-      const thead = explorationTable.querySelector("thead");
-      const tbody = explorationTable.querySelector("tbody");
-
-      thead.innerHTML = "";
-      tbody.innerHTML = "";
-
-      if (!tableData || !tableData.columns || !tableData.rows || !tableData.rows.length) {
-        explorationTablePanel.classList.add("is-hidden");
-        return;
-      }
-
-      const headerRow = document.createElement("tr");
-      tableData.columns.forEach(function (column) {
-        const th = document.createElement("th");
-        th.textContent = column;
-        headerRow.appendChild(th);
-      });
-      thead.appendChild(headerRow);
-
-      tableData.rows.forEach(function (row) {
-        const tr = document.createElement("tr");
-        row.forEach(function (value) {
-          const td = document.createElement("td");
-          td.textContent = value;
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
-      });
-
-      explorationTablePanel.classList.remove("is-hidden");
-    }
-
-    function renderMarkdown(targetElement, content) {
-      const text = content || "";
-      if (window.marked && typeof window.marked.parse === "function") {
-        targetElement.innerHTML = window.marked.parse(text);
-        return;
-      }
-      targetElement.textContent = text;
-    }
-
     placeholderButtons.forEach(function (button) {
       button.addEventListener("click", function () {
         askInput.value = button.dataset.placeholderQuestion;
@@ -1079,7 +962,7 @@
         regenerateExecutiveBriefButton.disabled = true;
         regenerateExecutiveBriefButton.textContent = "{{ dashboard_copy.status.regenerating }}";
         try {
-          await fetch("/dashboard/executive-brief/regenerate", { method: "POST" });
+          await fetch("{{ url_for('main.dashboard_regenerate_executive_brief', lang=current_locale) }}", { method: "POST" });
           window.location.reload();
         } finally {
           regenerateExecutiveBriefButton.disabled = false;
@@ -1106,7 +989,7 @@
       askStatusElement.textContent = "{{ dashboard_copy.ask_ai.generating }}";
 
       try {
-        const response = await fetch("/dashboard/ask-ai", {
+        const response = await fetch("{{ url_for('main.dashboard_ask_ai', lang=current_locale) }}", {
           method: "POST",
           headers: {
             "Content-Type": "application/json"
@@ -1133,88 +1016,7 @@
       }
     });
 
-    explorationButtons.forEach(function (button) {
-      button.addEventListener("click", async function () {
-        const intent = button.dataset.intent;
-        const question = button.dataset.question;
-
-        explorationButtons.forEach(function (item) {
-          item.disabled = true;
-        });
-        resetExplorationPanels();
-        explorationStatus.textContent = "{{ dashboard_copy.status.exploring }}";
-
-        try {
-          const response = await fetch("/explore/query", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              intent,
-              question
-            })
-          });
-          const payload = await response.json();
-
-          if (!response.ok && !payload.answer) {
-            throw new Error("Exploration request failed.");
-          }
-
-          renderMarkdown(
-            explorationAnswer,
-            payload.answer || "{{ dashboard_copy.fallback.ask_answer_missing }}"
-          );
-          explorationAnswerPanel.classList.remove("is-hidden");
-          explorationStatus.textContent = payload.generated_at
-            ? `{{ dashboard_copy.status.exploration_completed }} ${payload.generated_at}`
-            : "{{ dashboard_copy.status.exploration_completed }}";
-
-          if (payload.warning) {
-            explorationWarning.textContent = payload.warning;
-            explorationWarning.classList.remove("is-hidden");
-          }
-
-          if (payload.chart_spec) {
-            explorationChart.textContent = JSON.stringify(payload.chart_spec, null, 2);
-            explorationChartPanel.classList.remove("is-hidden");
-          }
-
-          renderExplorationTable(payload.table_data);
-
-          if (payload.evidence && payload.evidence.length) {
-            const evidenceList = document.createElement("ul");
-            payload.evidence.forEach(function (item) {
-              const li = document.createElement("li");
-              li.textContent = item;
-              evidenceList.appendChild(li);
-            });
-            explorationEvidence.appendChild(evidenceList);
-            explorationEvidencePanel.classList.remove("is-hidden");
-          }
-
-          if (payload.suggested_next_questions && payload.suggested_next_questions.length) {
-            payload.suggested_next_questions.forEach(function (item) {
-              const chip = document.createElement("button");
-              chip.type = "button";
-              chip.className = "button is-small is-light";
-              chip.textContent = item;
-              chip.disabled = true;
-              explorationNextQuestions.appendChild(chip);
-            });
-            explorationNextPanel.classList.remove("is-hidden");
-          }
-        } catch (error) {
-          explorationError.textContent = error.message || "{{ dashboard_copy.status.exploration_failed }}";
-          explorationError.classList.remove("is-hidden");
-          explorationStatus.textContent = "";
-        } finally {
-          explorationButtons.forEach(function (item) {
-            item.disabled = false;
-          });
-        }
-      });
-    });
+    {% endif %}
   });
 </script>
 {% endblock %}

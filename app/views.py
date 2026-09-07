@@ -108,6 +108,32 @@ def dashboard():
         participation_analysis=participation_analysis,
         participation_comparison=selected_participation_comparison,
         participation_department=participation_department,
+        evidence_only=False,
+        **dashboard_context,
+    )
+
+
+@main_bp.route("/dashboard/evidence")
+def dashboard_evidence():
+    locale = get_current_locale()
+    dashboard_context = build_dashboard_context()
+    yoy_brief = generate_yoy_brief(locale=locale)
+    participation_analysis = yoy_brief.get("participation")
+    selected_participation_comparison = None
+    if participation_analysis and participation_analysis.get("measure_comparisons"):
+        selected_participation_comparison = next(
+            (comparison for comparison in participation_analysis["measure_comparisons"] if comparison["measure"] == "BMI"),
+            participation_analysis["measure_comparisons"][0],
+        )
+    return render_template(
+        "dashboard.html",
+        yoy_brief=yoy_brief,
+        dashboard_copy=build_dashboard_copy(locale=locale),
+        participation_analysis=participation_analysis,
+        participation_comparison=selected_participation_comparison,
+        participation_department=None,
+        persisted_executive_brief={"available": False},
+        evidence_only=True,
         **dashboard_context,
     )
 

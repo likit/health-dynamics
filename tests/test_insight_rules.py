@@ -1,6 +1,7 @@
 import unittest
 
 from app.health_dynamics.insight_rules import (
+    build_approved_numeric_claims,
     build_fallback_executive_brief,
     build_verified_insight_packets,
     humanize_drilldown_labels,
@@ -97,6 +98,92 @@ class InsightRulesTestCase(unittest.TestCase):
         )
         self.assertFalse(is_valid)
         self.assertTrue(any("worsening" in issue for issue in issues))
+
+    def test_summary_validation_accepts_thai_locale(self) -> None:
+        packets = build_verified_insight_packets(
+            matched_cohort_comparison=self.matched_rows,
+            trajectory_measure_summary=self.trajectory_rows,
+        )
+        is_valid, issues = validate_generated_summary(
+            "หัวข้อ: ประเด็นสุขภาพประชากรที่ควรติดตามอย่างต่อเนื่อง\n"
+            "สรุปผู้บริหาร: ผลตรวจสุขภาพแสดงประเด็นที่ควรเฝ้าระวังและติดตามเพิ่มเติม",
+            packets,
+            locale="th",
+        )
+
+        self.assertTrue(is_valid)
+        self.assertEqual(issues, [])
+
+    def test_summary_validation_rejects_english_response_for_thai_locale(self) -> None:
+        is_valid, issues = validate_generated_summary(
+            "Headline: Workforce health concerns require additional monitoring.",
+            [],
+            locale="th",
+        )
+
+        self.assertFalse(is_valid)
+        self.assertIn("Thai summary must be written primarily in Thai.", issues)
+
+    def test_multi_metric_summary_allows_terms_valid_for_another_metric(self) -> None:
+        packets = build_verified_insight_packets(
+            matched_cohort_comparison=self.matched_rows,
+            trajectory_measure_summary=self.trajectory_rows,
+        )
+        selected_packets = [
+            next(packet for packet in packets if packet["metric"] == "LDL"),
+            next(packet for packet in packets if packet["metric"] == "Gluc"),
+        ]
+        is_valid, issues = validate_generated_summary(
+            "LDL is persistent, while Gluc is deteriorating and requires attention.",
+            selected_packets,
+            locale="en",
+        )
+
+        self.assertTrue(is_valid)
+        self.assertEqual(issues, [])
+
+    def test_validation_rejects_numbers_combined_across_bmi_claims(self) -> None:
+        packets = build_verified_insight_packets(
+            matched_cohort_comparison=self.matched_rows,
+            trajectory_measure_summary=self.trajectory_rows,
+        )
+        bmi_packet = next(packet for packet in packets if packet["metric"] == "BMI")
+        bmi_packet["approved_claims"] = build_approved_numeric_claims(
+            bmi_packet,
+            previous_year=2025,
+            latest_year=2026,
+            locale="th",
+        )
+
+        is_valid, issues = validate_generated_summary(
+            "BMI ผิดปกติต่อเนื่อง 10.0% โดยเพิ่มขึ้นจาก 25.0% ในปีก่อนหน้า",
+            [bmi_packet],
+            locale="th",
+        )
+
+        self.assertFalse(is_valid)
+        self.assertTrue(any("different approved claims" in issue for issue in issues))
+
+    def test_llm_summary_rejects_all_numbers_when_application_owns_numeric_claims(self) -> None:
+        packet = {"metric": "BMI", "numeric_output_forbidden": True}
+        is_valid, issues = validate_generated_summary(
+            "สรุปผู้บริหาร: BMI ผิดปกติอยู่ที่ 36.8%",
+            [packet],
+            locale="th",
+        )
+
+        self.assertFalse(is_valid)
+        self.assertIn("LLM-authored summary must not contain numeric values.", issues)
+
+    def test_thai_summary_rejects_unsupported_disease_inference(self) -> None:
+        is_valid, issues = validate_generated_summary(
+            "สรุปผู้บริหาร: แนวโน้มนี้เพิ่มความเสี่ยงต่อโรคหัวใจและเบาหวานในพนักงาน",
+            [],
+            locale="th",
+        )
+
+        self.assertFalse(is_valid)
+        self.assertTrue(any("Unsupported clinical outcome" in issue for issue in issues))
 
     def test_fallback_brief_generation(self) -> None:
         packets = build_verified_insight_packets(

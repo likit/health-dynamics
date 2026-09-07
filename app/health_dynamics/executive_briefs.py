@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -16,6 +17,7 @@ from app.health_dynamics.localization import (
 from app.models import ExecutiveBrief
 from app.health_dynamics.explorations import build_exploration_actions
 from app.health_dynamics.insight_rules import (
+    build_approved_numeric_claims,
     build_fallback_executive_brief,
     build_verified_insight_payload,
     build_verified_insight_packets,
@@ -105,24 +107,35 @@ def parse_brief_sections(summary_text: str) -> dict:
         "suggested_next_exploration": [],
     }
 
+    heading_aliases = {
+        "headline": ("Headline", "หัวข้อ", "พาดหัว"),
+        "executive_summary": ("Executive Summary", "สรุปผู้บริหาร", "บทสรุปผู้บริหาร"),
+        "why_it_matters": ("Why It Matters", "เหตุใดจึงสำคัญ", "ความสำคัญ"),
+        "suggested_next_exploration": (
+            "Suggested Next Exploration",
+            "การสำรวจต่อไปที่แนะนำ",
+            "ข้อเสนอแนะสำหรับการสำรวจต่อไป",
+        ),
+    }
+
     for raw_line in summary_text.splitlines():
         line = raw_line.strip()
         if not line:
             continue
-        if line.startswith("Headline:"):
-            current_key = "headline"
-            buffers[current_key].append(line.removeprefix("Headline:").strip())
-            continue
-        if line.startswith("Executive Summary:"):
-            current_key = "executive_summary"
-            buffers[current_key].append(line.removeprefix("Executive Summary:").strip())
-            continue
-        if line.startswith("Why It Matters:"):
-            current_key = "why_it_matters"
-            buffers[current_key].append(line.removeprefix("Why It Matters:").strip())
-            continue
-        if line.startswith("Suggested Next Exploration:"):
-            current_key = "suggested_next_exploration"
+        heading_line = re.sub(r"^#{1,6}\s*", "", line).replace("**", "").replace("__", "").strip()
+        matched_heading = False
+        for section_key, aliases in heading_aliases.items():
+            alias_pattern = "|".join(re.escape(alias) for alias in aliases)
+            match = re.match(rf"^(?:{alias_pattern})\s*[:：-]?\s*(.*)$", heading_line, flags=re.IGNORECASE)
+            if match is None:
+                continue
+            current_key = section_key
+            inline_content = match.group(1).strip()
+            if inline_content:
+                buffers[current_key].append(inline_content)
+            matched_heading = True
+            break
+        if matched_heading:
             continue
         if current_key == "suggested_next_exploration":
             buffers[current_key].append(line.removeprefix("-").strip())
@@ -292,6 +305,22 @@ def load_or_create_executive_brief(
             model_name=model_name,
             parse_failed=True,
         )
+
+    approved_claim_texts = [
+        claim["text"]
+        for packet in insight_packets[:1]
+        for claim in build_approved_numeric_claims(
+            packet,
+            previous_year=yoy_brief.get("previous_year"),
+            latest_year=yoy_brief.get("latest_year"),
+            locale=active_locale,
+        )
+    ]
+    if approved_claim_texts and generation_status == "generated":
+        qualitative_summary = sections["executive_summary"].strip()
+        sections["executive_summary"] = "\n".join(approved_claim_texts)
+        if qualitative_summary:
+            sections["executive_summary"] += f"\n\n{qualitative_summary}"
 
     generation_status, validation_status = normalize_executive_brief_statuses(
         model_name=model_name,

@@ -47,8 +47,7 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
                 "matched_people": "Matched People",
                 "latest_person_count": "Latest Person Count",
                 "previous_person_count": "Previous Person Count",
-                "executive_summary": "Executive Summary",
-                "why_it_matters": "Why It Matters",
+                "executive_summary": "Executive Perspective",
                 "recommended_next_exploration": "Recommended Next Exploration",
                 "regenerate": "Regenerate Executive Brief",
                 "generated_via": "Generated via {model}.",
@@ -79,9 +78,18 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
                     "AI-generated interpretation is for population health decision support only and is not medical diagnosis or treatment advice."
                 ),
             },
-            "recommendation": {
-                "kicker": "Recommended Exploration",
-                "title": "Recommended Exploration Buttons",
+            "supporting_evidence": {
+                "kicker": "Supporting Evidence",
+                "title": "Supporting Evidence",
+                "description": "Detailed indicators, trend comparisons, movement analysis, forecasts, and data-quality checks supporting the executive dashboard.",
+                "open": "View Supporting Evidence",
+                "back": "Back to Executive Dashboard",
+            },
+            "archetypes": {
+                "kicker": "Long-Term Patterns", "title": "Archetype Analysis",
+                "description": "Common long-term patterns highlight which measures are improving, worsening, or remaining high over time.",
+                "most_common": "Most Common Archetype", "top_progressive": "Top Progressive Measure",
+                "top_chronic": "Top Chronic High-Risk Measure", "records": "{count} records",
             },
             "data_quality": {
                 "kicker": "Data Quality",
@@ -293,8 +301,7 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
                 "matched_people": "คนที่จับคู่ได้",
                 "latest_person_count": "จำนวนคนล่าสุด",
                 "previous_person_count": "จำนวนคนก่อนหน้า",
-                "executive_summary": "สรุปผู้บริหาร",
-                "why_it_matters": "เหตุผลสำคัญ",
+                "executive_summary": "สรุปสำหรับผู้บริหาร",
                 "recommended_next_exploration": "การสำรวจถัดไป",
                 "regenerate": "สร้างสรุปใหม่",
                 "generated_via": "สร้างผ่าน {model}",
@@ -325,9 +332,16 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
                     "การตีความด้วย AI ใช้เพื่อสนับสนุนการตัดสินใจด้านสุขภาพประชากรเท่านั้น ไม่ใช่การวินิจฉัยหรือการรักษาทางการแพทย์"
                 ),
             },
-            "recommendation": {
-                "kicker": "การสำรวจที่แนะนำ",
-                "title": "ปุ่มสำรวจที่แนะนำ",
+            "supporting_evidence": {
+                "kicker": "หลักฐานสนับสนุน", "title": "หลักฐานสนับสนุน",
+                "description": "ตัวชี้วัดโดยละเอียด การเปรียบเทียบแนวโน้ม การวิเคราะห์การเปลี่ยนแปลง การพยากรณ์ และการตรวจสอบคุณภาพข้อมูลที่สนับสนุนแดชบอร์ดผู้บริหาร",
+                "open": "ดูหลักฐานสนับสนุน", "back": "กลับไปแดชบอร์ดผู้บริหาร",
+            },
+            "archetypes": {
+                "kicker": "รูปแบบระยะยาว", "title": "การวิเคราะห์อาร์คีไทป์",
+                "description": "รูปแบบระยะยาวที่พบบ่อยช่วยเน้นว่าตัวชี้วัดใดกำลังดีขึ้น แย่ลง หรือยังคงมีความเสี่ยงสูงอย่างต่อเนื่อง",
+                "most_common": "อาร์คีไทป์ที่พบบ่อยที่สุด", "top_progressive": "ตัวชี้วัดที่แย่ลงต่อเนื่องสูงสุด",
+                "top_chronic": "ตัวชี้วัดความเสี่ยงสูงเรื้อรังสูงสุด", "records": "{count} รายการ",
             },
             "data_quality": {
                 "kicker": "คุณภาพข้อมูล",
@@ -654,7 +668,6 @@ def build_dashboard_copy(*, locale: str | None = None) -> dict[str, Any]:
             "latest_person_count": translate("dashboard.brief.latest_person_count", locale=active_locale),
             "previous_person_count": translate("dashboard.brief.previous_person_count", locale=active_locale),
             "executive_summary": translate("dashboard.brief.executive_summary", locale=active_locale),
-            "why_it_matters": translate("dashboard.brief.why_it_matters", locale=active_locale),
             "recommended_next_exploration": translate("dashboard.brief.recommended_next_exploration", locale=active_locale),
             "regenerate": translate("dashboard.brief.regenerate", locale=active_locale),
             "generated_via": translate("dashboard.brief.generated_via", locale=active_locale),
@@ -680,9 +693,13 @@ def build_dashboard_copy(*, locale: str | None = None) -> dict[str, Any]:
             "generated": translate("dashboard.ask_ai.generated", locale=active_locale),
             "disclaimer": translate("dashboard.ask_ai.disclaimer", locale=active_locale),
         },
-        "recommendation": {
-            "kicker": translate("dashboard.recommendation.kicker", locale=active_locale),
-            "title": translate("dashboard.recommendation.title", locale=active_locale),
+        "supporting_evidence": {
+            key: translate(f"dashboard.supporting_evidence.{key}", locale=active_locale)
+            for key in ("kicker", "title", "description", "open", "back")
+        },
+        "archetypes": {
+            key: translate(f"dashboard.archetypes.{key}", locale=active_locale)
+            for key in ("kicker", "title", "description", "most_common", "top_progressive", "top_chronic", "records")
         },
         "data_quality": {
             "kicker": translate("dashboard.data_quality.kicker", locale=active_locale),

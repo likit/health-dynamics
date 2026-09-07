@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.health_dynamics.localization import (
@@ -144,13 +145,119 @@ def build_verified_insight_payload(
     }
 
 
-def validate_generated_summary(summary: str, insight_packets: list[dict]) -> tuple[bool, list[str]]:
+def build_approved_numeric_claims(
+    packet: dict,
+    *,
+    previous_year: int | None,
+    latest_year: int | None,
+    locale: str | None = None,
+) -> list[dict]:
+    active_locale = normalize_locale(locale)
+    metric = packet["metric"]
+    evidence = packet["evidence"]
+    persistent = float(evidence["persistent_abnormal_pct"])
+    paired_n = int(evidence["paired_n"])
+    previous = float(evidence["matched_previous_abnormal_pct"])
+    latest = float(evidence["matched_latest_abnormal_pct"])
+    delta = float(evidence["matched_delta_percentage_points"])
+
+    if active_locale == "th":
+        change_verb = "เพิ่ม" if delta > 0 else "ลด" if delta < 0 else "ไม่เปลี่ยนแปลง"
+        persistent_text = (
+            f"ในกลุ่มพนักงาน {paired_n} คนที่ตรวจทั้งสองปี มี {persistent:.1f}% "
+            f"ที่มีค่า {metric} อยู่ในเกณฑ์ผิดปกติต่อเนื่อง"
+        )
+        prevalence_text = (
+            f"สัดส่วน {metric} ผิดปกติ{change_verb}จาก {previous:.1f}% ในปี {previous_year} "
+            f"เป็น {latest:.1f}% ในปี {latest_year} หรือเปลี่ยนแปลง {delta:+.2f} จุดเปอร์เซ็นต์"
+        )
+    else:
+        change_verb = "increased" if delta > 0 else "decreased" if delta < 0 else "was unchanged"
+        persistent_text = (
+            f"Among {paired_n} employees measured in both years, {persistent:.1f}% remained "
+            f"in an abnormal {metric} category."
+        )
+        prevalence_text = (
+            f"Abnormal {metric} prevalence {change_verb} from {previous:.1f}% in {previous_year} "
+            f"to {latest:.1f}% in {latest_year}, a change of {delta:+.2f} percentage points."
+        )
+
+    return [
+        {
+            "claim_id": f"{metric}_PERSISTENT",
+            "text": persistent_text,
+            "numbers": [str(paired_n), f"{persistent:.1f}"],
+        },
+        {
+            "claim_id": f"{metric}_PREVALENCE_CHANGE",
+            "text": prevalence_text,
+            "numbers": [str(previous_year), str(latest_year), f"{previous:.1f}", f"{latest:.1f}", f"{delta:+.2f}"],
+        },
+    ]
+
+
+def validate_generated_summary(
+    summary: str,
+    insight_packets: list[dict],
+    *,
+    locale: str | None = None,
+) -> tuple[bool, list[str]]:
+    # Normalize the locale here so callers can consistently use the same
+    # locale-aware interface as the prompt and fallback generators. The
+    # current safety rules are based on packet-provided forbidden terms and
+    # therefore apply identically across supported locales.
+    active_locale = normalize_locale(locale)
     issues: list[str] = []
     lowered = summary.lower()
+    numeric_content = re.sub(r"(?m)^\s*\d+[.)]\s*", "", summary)
+    if any(packet.get("numeric_output_forbidden") for packet in insight_packets) and re.search(r"\d", numeric_content):
+        issues.append("LLM-authored summary must not contain numeric values.")
+    if active_locale == "th":
+        thai_character_count = sum("\u0e00" <= character <= "\u0e7f" for character in summary)
+        latin_character_count = sum(character.isascii() and character.isalpha() for character in summary)
+        if thai_character_count < 20 or thai_character_count < latin_character_count:
+            issues.append("Thai summary must be written primarily in Thai.")
+        unsupported_clinical_terms = ("โรคหัวใจ", "โรคหลอดเลือด", "เบาหวาน", "โรคมะเร็ง")
+        for term in unsupported_clinical_terms:
+            if term in summary:
+                issues.append(f"Unsupported clinical outcome '{term}' detected.")
+    else:
+        unsupported_clinical_terms = ("heart disease", "cardiovascular disease", "diabetes", "cancer")
+        for term in unsupported_clinical_terms:
+            if term in lowered:
+                issues.append(f"Unsupported clinical outcome '{term}' detected.")
+    globally_allowed_terms = {
+        term.lower()
+        for packet in insight_packets
+        for term in packet.get("allowed_terms", [])
+    }
     for packet in insight_packets:
         for forbidden_term in packet.get("forbidden_terms", []):
-            if forbidden_term.lower() in lowered:
+            normalized_term = forbidden_term.lower()
+            if normalized_term in globally_allowed_terms:
+                continue
+            if normalized_term in lowered:
                 issues.append(f"{packet['metric']}: forbidden term '{forbidden_term}' detected.")
+
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?:\n+|(?<!\d)\.(?!\d)|[!?。]+)", summary)
+        if part.strip()
+    ]
+    for sentence in sentences:
+        mentioned_packets = [
+            packet
+            for packet in insight_packets
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(packet['metric'])}(?![A-Za-z0-9])", sentence, re.IGNORECASE)
+        ]
+        numbers = set(re.findall(r"[+-]?\d+(?:\.\d+)?", sentence.replace(",", "")))
+        if len(mentioned_packets) != 1 or len(numbers) < 2:
+            continue
+        approved_number_sets = [set(claim["numbers"]) for claim in mentioned_packets[0].get("approved_claims", [])]
+        if approved_number_sets and not any(numbers <= approved_numbers for approved_numbers in approved_number_sets):
+            issues.append(
+                f"{mentioned_packets[0]['metric']}: numeric values combine facts from different approved claims."
+            )
     return (len(issues) == 0, issues)
 
 

@@ -8,6 +8,7 @@ from app.health_dynamics.executive_briefs import (
     UNAVAILABLE_BRIEF,
     calculate_data_signature,
     load_or_create_executive_brief,
+    parse_brief_sections,
     serialize_brief_record,
 )
 from app.models import ExecutiveBrief
@@ -83,7 +84,7 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
             "Headline:\n"
             "Persistent BMI abnormality is the leading concern.\n\n"
             "Executive Summary:\n"
-            "This analysis follows 140 employees who returned in both years.\n\n"
+            "The leading pattern requires focused management attention.\n\n"
             "Why It Matters:\n"
             "This pattern requires attention.\n\n"
             "Suggested Next Exploration:\n- Review BMI patterns by Department.",
@@ -102,6 +103,8 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
         self.assertNotIn("English:", result["headline"])
         self.assertEqual(ExecutiveBrief.query.count(), 1)
         self.assertEqual(result["generation_status"], "generated")
+        self.assertIn("Among 120 employees", result["executive_summary"])
+        self.assertNotIn("Among 140 employees", result["executive_summary"])
         mock_generate.assert_called_once()
 
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
@@ -299,6 +302,19 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
             api_key=None,
         )
         self.assertEqual(unavailable["headline"], UNAVAILABLE_BRIEF["headline"])
+
+    def test_parser_accepts_markdown_and_thai_section_headings(self) -> None:
+        sections = parse_brief_sections(
+            "## **หัวข้อ:** ประเด็นสุขภาพที่ควรติดตาม\n\n"
+            "**สรุปผู้บริหาร:** ภาพรวมสุขภาพประชากร\n\n"
+            "### เหตุใดจึงสำคัญ\nผู้บริหารควรติดตามแนวโน้ม\n\n"
+            "**การสำรวจต่อไปที่แนะนำ:**\n- เปรียบเทียบตามหน่วยงาน"
+        )
+
+        self.assertEqual(sections["headline"], "ประเด็นสุขภาพที่ควรติดตาม")
+        self.assertEqual(sections["executive_summary"], "ภาพรวมสุขภาพประชากร")
+        self.assertEqual(sections["why_it_matters"], "ผู้บริหารควรติดตามแนวโน้ม")
+        self.assertEqual(sections["suggested_next_exploration"], ["เปรียบเทียบตามหน่วยงาน"])
 
 
 if __name__ == "__main__":
