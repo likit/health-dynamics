@@ -1,0 +1,65 @@
+<section id="health-profile-card" class="box section-card mb-5" aria-labelledby="health-profile-title">
+  <div class="columns is-vcentered">
+    <div class="column">
+      <p class="is-size-7 has-text-grey mb-2">{{ 'ภาพรวมมหาวิทยาลัย · ทุกหน่วยงาน' if current_locale == 'th' else 'UNIVERSITY OVERVIEW · ALL ORGANIZATIONS' }} · {{ health_profile.year }}</p>
+      <h2 id="health-profile-title" class="title is-3 mb-2">{{ 'สุขภาพในภาพเดียว' if current_locale == 'th' else 'Health at a glance' }}</h2>
+      <p class="has-text-grey">{{ 'เลือกตัวชี้วัดเพื่อดูการกระจายผลตรวจ' if current_locale == 'th' else 'Choose an indicator to see how screening results are distributed.' }}</p>
+    </div>
+    <div class="column is-narrow">
+      <form method="get" action="{{ url_for('main.dashboard') }}"
+            hx-get="{{ url_for('main.dashboard_health_profile') }}" hx-trigger="change, submit"
+            hx-target="#health-profile-card" hx-swap="outerHTML" hx-sync="this:replace">
+        <input type="hidden" name="year" value="{{ selected_year }}">
+        {% if comparison_year %}<input type="hidden" name="previous_year" value="{{ comparison_year }}">{% endif %}
+        <input type="hidden" name="lang" value="{{ current_locale }}">
+        <label class="label" for="health-profile-indicator">{{ 'ตัวชี้วัด' if current_locale == 'th' else 'Indicator' }}</label>
+        <div class="field has-addons">
+          <div class="control"><div class="select"><select id="health-profile-indicator" name="indicator">
+            {% for item in health_profile.indicators %}<option value="{{ item.code }}" {% if item.code == health_profile.indicator %}selected{% endif %}>{{ item.label }}</option>{% endfor %}
+          </select></div></div>
+          <div class="control"><button class="button is-light" type="submit">{{ 'แสดง' if current_locale == 'th' else 'View' }}</button></div>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div aria-live="polite">
+    {% if health_profile.empty %}
+    <p class="notification is-light">{{ 'ยังไม่มีข้อมูลการตรวจในปีนี้ ลองเลือกปีอื่น' if current_locale == 'th' else 'No screening data is available for this year. Try another reporting year.' }}</p>
+    {% elif health_profile.suppressed %}
+    <p class="notification is-light">{{ 'ปกปิดการกระจายผล เนื่องจากบางกลุ่มมีจำนวนน้อยเกินไป' if current_locale == 'th' else 'This breakdown is hidden because one or more groups are too small to display.' }}</p>
+    {% else %}
+    <div class="columns is-vcentered mt-3">
+      <div class="column is-4">
+        <p class="heading">{{ health_profile.indicator_label }} · {{ 'อยู่ในเกณฑ์ผิดปกติ' if current_locale == 'th' else 'Abnormal results' }}</p>
+        <p class="summary-value my-3">{{ '%.1f%%'|format(health_profile.abnormal_percent) if health_profile.abnormal_percent is not none else '—' }}</p>
+        <p>{{ health_profile.abnormal }} / {{ health_profile.known }} {{ 'คนที่มีผลตรวจใช้ได้' if current_locale == 'th' else 'participants with valid results' }}</p>
+        <p class="is-size-7 has-text-grey mt-3">{{ health_profile.total }} {{ 'คนเข้ารับการตรวจ' if current_locale == 'th' else 'screened participants' }} · {{ health_profile.missing }} {{ 'คนไม่มีผลที่ใช้ได้' if current_locale == 'th' else 'without a valid result' }}</p>
+      </div>
+      <div class="column is-8">
+        <div data-health-profile-chart style="width:100%;min-height:220px" aria-label="{{ health_profile.indicator_label }}"></div>
+        <script type="application/json" data-health-profile-spec>{{ health_profile.spec | tojson }}</script>
+        <div class="is-size-7 mt-3 mb-3" aria-label="{{ 'เกณฑ์อ้างอิง' if current_locale == 'th' else 'Reference criteria' }}">
+          <p class="has-text-weight-semibold mb-2">{{ 'เกณฑ์อ้างอิงที่ใช้ในกราฟ' if current_locale == 'th' else 'Reference criteria used in this chart' }}{% if health_profile.indicator == 'BMI' %} (kg/m²){% endif %}</p>
+          <ul>
+            {% for criterion in health_profile.reference_criteria %}
+            <li><strong>{{ criterion.label }}:</strong> {{ criterion.range }}</li>
+            {% endfor %}
+          </ul>
+          <p class="has-text-grey mt-1">{{ 'x = ค่าผลตรวจ · ใช้เกณฑ์คัดกรองของแพลตฟอร์ม' if current_locale == 'th' else 'x = result value · Uses the platform’s screening thresholds.' }}</p>
+        </div>
+        <p class="is-size-7 has-text-grey">{{ 'กราฟใช้ผู้เข้ารับการตรวจทั้งหมดเป็นฐาน ส่วนเปอร์เซ็นต์ผิดปกติใช้เฉพาะผู้มีผลตรวจที่ใช้ได้' if current_locale == 'th' else 'Chart percentages use all screened participants; the abnormal percentage uses only valid results.' }}</p>
+        <p data-chart-error hidden>{{ 'ดูรายละเอียดตัวเลขด้านล่างได้' if current_locale == 'th' else 'The chart is unavailable. View the figures below.' }}</p>
+      </div>
+    </div>
+    <details class="mt-4">
+      <summary class="has-text-weight-semibold">{{ 'ดูตัวเลขและวิธีคำนวณ' if current_locale == 'th' else 'View figures and calculation details' }}</summary>
+      <div class="table-container mt-3"><table class="table is-fullwidth">
+        <caption>{{ health_profile.indicator_label }} · {{ health_profile.year }}</caption>
+        <thead><tr><th>{{ 'สถานะ' if current_locale == 'th' else 'Status' }}</th><th>{{ 'จำนวนคน' if current_locale == 'th' else 'Participants' }}</th><th>{{ 'สัดส่วนทั้งหมด' if current_locale == 'th' else 'Share of all participants' }}</th></tr></thead>
+        <tbody>{% for row in health_profile.rows %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td><td>{{ '%.1f%%'|format(row.share * 100) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="is-size-7 has-text-grey">{{ 'ใช้ผลล่าสุดในปีที่เลือกต่อคน ข้อมูลที่ขาดหายไม่ถือเป็นผลปกติ เกณฑ์เป็นกฎคัดกรองของแพลตฟอร์ม ไม่ใช่การวินิจฉัย' if current_locale == 'th' else 'Uses each participant’s latest result in the selected year. Missing results are not classified as normal. Categories follow the platform’s screening rules and are not diagnoses.' }}</p>
+    </details>
+    {% endif %}
+  </div>
+</section>

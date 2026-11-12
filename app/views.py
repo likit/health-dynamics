@@ -27,6 +27,7 @@ from app.health_dynamics.insight_rules import (
 from analytics.participation import build_participation_analysis
 from analytics.participation import build_participation_api_response
 from analytics.participation import PARTICIPATION_MEASURES
+from analytics.health_profile import PROFILE_INDICATORS, build_health_profile
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
@@ -74,6 +75,22 @@ def generate_yoy_brief(*, locale="en"):
         return generate_year_brief(locale=locale)
     _, year, previous = dashboard_year_scope()
     return generate_year_brief(locale=locale, year=year, previous_year=previous)
+
+
+def health_profile_context():
+    indicator = request.args.get("indicator", "BMI")
+    if indicator not in PROFILE_INDICATORS:
+        abort(400, description="Choose a supported health indicator.")
+    _, year, _ = dashboard_year_scope()
+    return build_health_profile(year=year, indicator=indicator, locale=get_current_locale(),
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
+
+
+@main_bp.route("/dashboard/health-profile")
+def dashboard_health_profile():
+    _, year, previous = dashboard_year_scope()
+    return render_template("_health_profile_card.html", health_profile=health_profile_context(),
+        selected_year=year, comparison_year=previous)
 
 STATUS_ORDER = ["normal", "borderline", "abnormal", "unknown"]
 RISK_MEASURE_CODES = ["Gluc", "LDL", "TG", "HDL"]
@@ -174,6 +191,7 @@ def dashboard():
     executive_brief = build_executive_brief_summary(yoy_brief)
     return render_template(
         "dashboard.html",
+        health_profile=health_profile_context(),
         yoy_brief=yoy_brief,
         executive_brief=executive_brief,
         persisted_executive_brief=persisted_executive_brief,

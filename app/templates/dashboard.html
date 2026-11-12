@@ -252,6 +252,7 @@
     </div>
   </div>
 </section>
+{% include "_health_profile_card.html" %}
 {{ archetype_analysis() }}
 {% endif %}
 
@@ -892,6 +893,13 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% if not evidence_only %}
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega@5/build/vega.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@5/build/vega-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@6/build/vega-embed.min.js"></script>
+<script src="{{ url_for('static', filename='health-profile.js') }}"></script>
+{% endif %}
 <script>
   $(function () {
     $("#burden-table").DataTable({
