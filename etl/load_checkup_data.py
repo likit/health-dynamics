@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import re
 import sys
 from dataclasses import dataclass
@@ -20,9 +22,11 @@ from app.models import (
     DimDate,
     DimMeasure,
     DimPerson,
+    DimOrganization,
     FactCheckupMeasurement,
     FactPersonCheckupSnapshot,
 )
+from etl.organization_schema import upgrade_organization_schema
 
 TARGET_SHEET = "Sheet1"
 MAX_HEADER_SCAN_ROWS = 20
@@ -55,7 +59,20 @@ LAB_MEASURE_METADATA = {
     "LDL": {"measure_name": "Low-Density Lipoprotein", "category": "Laboratory", "unit": None},
 }
 
+# Keep source codes whose clinical meaning has not yet been confirmed.
+CSV_MEASURES = {
+    "GTT2": "Gluc", "BUN": "BUN", "CRE": "CRE", "UA": "Uric",
+    "HBA1": "HBA1", "CHO": "Chol", "TG": "TG", "HDLC": "HDL",
+    "LDL2": "LDL", "AST": "AST", "ALT": "ALT", "ALK": "ALK",
+    "GGT": "GGT", "HeartRate": "HeartRate", "Waistline": "Waistline",
+}
+for _code in ("HBA1", "GGT", "HeartRate", "Waistline"):
+    LAB_MEASURE_METADATA[_code] = {
+        "measure_name": _code, "category": "Source measurement", "unit": None,
+    }
+
 FIELD_ALIASES = {
+    "department": {"CShortName", "department", "organization", "หน่วยงาน", "สังกัด"},
     "cms_code": {
         "cmscode",
         "cms",
@@ -113,6 +130,7 @@ class ImportStats:
     rows_seen: int = 0
     rows_imported: int = 0
     rows_skipped: int = 0
+    students_excluded: int = 0
     persons_loaded: int = 0
     people_inserted: int = 0
     people_updated: int = 0
@@ -128,13 +146,13 @@ class ImportStats:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Load person-level health checkup snapshots from an Excel workbook.",
+        description="Load checkups from an Excel workbook, MU CSV, or directory of MU CSV files.",
     )
     parser.add_argument(
         "workbook_path",
         nargs="?",
         default=str(DEFAULT_WORKBOOK_PATH),
-        help="Path to the .xlsx workbook to import.",
+        help="Path to an .xlsx workbook, MU .csv file, or directory of CSV files.",
     )
     return parser.parse_args()
 
@@ -174,6 +192,34 @@ def clean_value(value: Any) -> str:
 
 def normalize_cell(value: Any) -> str:
     return str(value).strip()
+
+
+def normalize_organization_name(value: Any) -> str:
+    name = clean_value(value)
+    # Remove longer forms first so shorter replacements cannot leave fragments.
+    for university_name in ("มหาวิทยาลัยมหิดล", "ม.มหิดล", "มหิดล"):
+        name = name.replace(university_name, "")
+    return " ".join(name.split())
+
+
+def is_student_organization(value: Any) -> bool:
+    return "นักศึกษา" in clean_value(value)
+
+
+def get_or_create_mu_organization(source_name: str) -> DimOrganization:
+    university = DimOrganization.query.filter_by(organization_code="MU").one_or_none()
+    if university is None:
+        university = DimOrganization(organization_code="MU", name="มหาวิทยาลัยมหิดล", organization_type="university")
+        db.session.add(university)
+    name = normalize_organization_name(source_name)
+    if not name:
+        raise ValueError("Organization name is empty after normalization")
+    code = "MU:" + hashlib.sha256(name.encode("utf-8")).hexdigest()
+    organization = DimOrganization.query.filter_by(organization_code=code).one_or_none()
+    if organization is None:
+        organization = DimOrganization(organization_code=code, name=name, parent=university)
+        db.session.add(organization)
+    return organization
 
 
 def canonicalize_header(header: str) -> str:
@@ -350,6 +396,11 @@ def get_or_create_person(record: dict[str, Any], stats: ImportStats) -> DimPerso
     if prefix and person.prefix != prefix:
         person.prefix = prefix
         changed = True
+    if "department" in record:
+        department = normalize_organization_name(record["department"]) or None
+        if person.department != department:
+            person.department = department
+            changed = True
 
     if created:
         stats.people_inserted += 1
@@ -463,6 +514,12 @@ def import_workbook(workbook_path: Path) -> ImportStats:
     for _, row in data_frame.iterrows():
         stats.rows_seen += 1
 
+        organization_column = column_map.get("department")
+        if organization_column and is_student_organization(row[organization_column]):
+            stats.rows_skipped += 1
+            stats.students_excluded += 1
+            continue
+
         cms_code = row[column_map["cms_code"]]
         employee_id = row[column_map["employee_id"]]
         full_name = row[column_map["full_name"]]
@@ -479,6 +536,7 @@ def import_workbook(workbook_path: Path) -> ImportStats:
                 "cms_code": clean_value(cms_code),
                 "employee_id": clean_value(employee_id),
                 "full_name": clean_value(full_name),
+                **({"department": row[organization_column]} if organization_column else {}),
             },
             stats,
         )
@@ -522,13 +580,108 @@ def import_workbook(workbook_path: Path) -> ImportStats:
     return stats
 
 
-def print_report(workbook_path: Path, checkup_date: date, stats: ImportStats) -> None:
+def import_csv(csv_path: Path) -> ImportStats:
+    """Load MU export rows without relying on workbook headers or a shared date."""
+    stats = ImportStats()
+    with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        required = {"ServiceNo", "CShortName", "ServiceDate", "cmsCode", "Age", "Sex",
+                    "Weight", "Height", "Systolic", *CSV_MEASURES}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"Missing required CSV columns: {', '.join(sorted(missing))}")
+        try:
+            measures = {}
+            organizations = {}
+            for line, row in enumerate(reader, 2):
+                stats.rows_seen += 1
+                if is_student_organization(row["CShortName"]):
+                    stats.students_excluded += 1
+                    stats.rows_skipped += 1
+                    continue
+                cms_code = clean_value(row["cmsCode"])
+                if not cms_code:
+                    stats.rows_skipped += 1
+                    continue
+                try:
+                    checkup_date = datetime.fromisoformat(row["ServiceDate"].strip()).date()
+                except (ValueError, AttributeError) as exc:
+                    raise ValueError(f"{csv_path.name}:{line}: invalid ServiceDate") from exc
+                person = DimPerson.query.filter_by(cms_code=cms_code).one_or_none()
+                if person is None:
+                    person = DimPerson(cms_code=cms_code, full_name=f"Participant {cms_code}")
+                    db.session.add(person)
+                    stats.people_inserted += 1
+                else:
+                    stats.people_updated += 1
+                person.department = normalize_organization_name(row["CShortName"]) or None
+                if person.department not in organizations:
+                    organizations[person.department] = get_or_create_mu_organization(row["CShortName"])
+                organization = organizations[person.department]
+                # The source's sex-code mapping is unconfirmed; retain its code.
+                person.gender = clean_value(row["Sex"]) or None
+                dim_date = get_or_create_date(checkup_date, stats)
+                db.session.flush()
+                stats.persons_loaded += 1
+                weight, height = parse_numeric(row["Weight"]), parse_numeric(row["Height"])
+                systolic, diastolic = parse_blood_pressure(row["Systolic"])
+                payload = dict(age=parse_integer(row["Age"]), weight=weight, height=height,
+                               bmi=weight / (height / 100) ** 2 if weight and height and height > 0 else None,
+                               systolic_bp=systolic, diastolic_bp=diastolic, source_file=csv_path.name)
+                snapshot = FactPersonCheckupSnapshot.query.filter_by(
+                    person_key=person.person_key, date_key=dim_date.date_key,
+                ).one_or_none()
+                if snapshot is None:
+                    snapshot = FactPersonCheckupSnapshot(person_key=person.person_key, date_key=dim_date.date_key)
+                    db.session.add(snapshot)
+                    stats.snapshots_inserted += 1
+                else:
+                    stats.snapshots_updated += 1
+                for key, value in payload.items():
+                    setattr(snapshot, key, value)
+                snapshot.organization = organization
+                stats.snapshots_loaded += 1
+                for source_code, code in CSV_MEASURES.items():
+                    raw = clean_value(row[source_code])
+                    if not raw or raw == "-":
+                        continue
+                    if code not in measures:
+                        measures[code] = get_or_create_measure(code, stats)
+                        db.session.flush()
+                    measurement = FactCheckupMeasurement.query.filter_by(
+                        person_key=person.person_key, date_key=dim_date.date_key,
+                        measure_key=measures[code].measure_key,
+                    ).one_or_none()
+                    if measurement is None:
+                        measurement = FactCheckupMeasurement(person_key=person.person_key,
+                            date_key=dim_date.date_key, measure_key=measures[code].measure_key)
+                        db.session.add(measurement)
+                        stats.measurements_inserted += 1
+                    else:
+                        stats.measurements_updated += 1
+                    measurement.raw_value = raw
+                    # Bounds are not exact measurements; preserve them without classifying the bound.
+                    measurement.value_numeric = float(raw) if re.fullmatch(r"-?\d+(?:\.\d+)?", raw) else None
+                    measurement.source_file = csv_path.name
+                    stats.measurements_loaded += 1
+                stats.rows_imported += 1
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+    return stats
+
+
+def print_report(workbook_path: Path, checkup_date: date | None, stats: ImportStats) -> None:
     print("Checkup Import Report")
     print("====================")
-    print(f"Workbook: {workbook_path.name}")
+    print(f"Source: {workbook_path.name}")
     print(f"Path: {workbook_path}")
-    print(f"Sheet: {TARGET_SHEET}")
-    print(f"Checkup date ({DATE_CELL}): {checkup_date.isoformat()}")
+    if checkup_date is not None:
+        print(f"Sheet: {TARGET_SHEET}")
+        print(f"Checkup date ({DATE_CELL}): {checkup_date.isoformat()}")
+    else:
+        print("Checkup date: per-row ServiceDate")
     print("")
     print("Statistics")
     print("----------")
@@ -538,6 +691,7 @@ def print_report(workbook_path: Path, checkup_date: date, stats: ImportStats) ->
     print(f"Rows seen: {stats.rows_seen}")
     print(f"Rows imported: {stats.rows_imported}")
     print(f"Rows skipped: {stats.rows_skipped}")
+    print(f"Students excluded: {stats.students_excluded}")
     print(f"dim_person inserted: {stats.people_inserted}")
     print(f"dim_person updated: {stats.people_updated}")
     print(f"dim_date inserted: {stats.dates_inserted}")
@@ -553,15 +707,28 @@ def main() -> int:
     workbook_path = Path(args.workbook_path).expanduser().resolve()
 
     if not workbook_path.exists():
-        print(f"Workbook not found: {workbook_path}")
+        print(f"Source not found: {workbook_path}")
         return 1
 
     app = create_app()
     with app.app_context():
-        db.create_all()
-        checkup_date = read_checkup_date(workbook_path)
-        stats = import_workbook(workbook_path)
-        print_report(workbook_path, checkup_date, stats)
+        upgrade_organization_schema()
+        paths = sorted(workbook_path.glob("*.csv")) if workbook_path.is_dir() else [workbook_path]
+        if not paths:
+            print(f"No CSV files found: {workbook_path}")
+            return 1
+        for path in paths:
+            if path.suffix.lower() == ".csv":
+                stats = import_csv(path)
+                print_report(path, None, stats)
+            else:
+                checkup_date = read_checkup_date(path)
+                stats = import_workbook(path)
+                print_report(path, checkup_date, stats)
+        from analytics.pipeline import rebuild_analytics
+
+        for name, stats in rebuild_analytics().items():
+            print(f"{name}: {stats}")
 
     return 0
 

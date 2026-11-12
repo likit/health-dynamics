@@ -1,0 +1,38 @@
+{% if available_years %}
+<section class="box mb-5" aria-label="{{ 'ช่วงเวลารายงาน' if current_locale == 'th' else 'Reporting period' }}">
+  <div class="columns">
+    <div class="column">
+      <form method="get" action="{{ request.path }}">
+        <input type="hidden" name="lang" value="{{ current_locale }}">
+        {% if participation_department %}<input type="hidden" name="department" value="{{ participation_department }}">{% endif %}
+        <label class="label" for="reporting-year">{{ 'ปีที่รายงาน' if current_locale == 'th' else 'Reporting year' }}</label>
+        <div class="field has-addons">
+          <div class="control"><div class="select"><select id="reporting-year" name="year">
+            {% for year in available_years|reverse %}<option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>{{ year }}{% if year == 2026 %} · {{ 'ข้อมูลบางส่วน' if current_locale == 'th' else 'Partial extract' }}{% endif %}</option>{% endfor %}
+          </select></div></div>
+          <div class="control"><button class="button is-primary" type="submit">{{ 'แสดงปีนี้' if current_locale == 'th' else 'View year' }}</button></div>
+        </div>
+      </form>
+    </div>
+    <div class="column">
+      <form method="get" action="{{ request.path }}">
+        <input type="hidden" name="lang" value="{{ current_locale }}">
+        <input type="hidden" name="year" value="{{ selected_year }}">
+        {% if participation_department %}<input type="hidden" name="department" value="{{ participation_department }}">{% endif %}
+        <label class="label" for="comparison-year">{{ 'ปีที่เปรียบเทียบ' if current_locale == 'th' else 'Comparison year' }}</label>
+        <div class="field has-addons">
+          <div class="control"><div class="select"><select id="comparison-year" name="previous_year" {% if not comparison_year %}disabled{% endif %}>
+            {% for year in available_years|reverse if year < selected_year %}<option value="{{ year }}" {% if year == comparison_year %}selected{% endif %}>{{ year }}</option>{% endfor %}
+            {% if not comparison_year %}<option>{{ 'ไม่มีปีก่อนหน้า' if current_locale == 'th' else 'No earlier year' }}</option>{% endif %}
+          </select></div></div>
+          <div class="control"><button class="button is-primary" type="submit" {% if not comparison_year %}disabled{% endif %}>{{ 'เปรียบเทียบ' if current_locale == 'th' else 'Compare' }}</button></div>
+        </div>
+      </form>
+    </div>
+  </div>
+  <p>{{ 'ข้อมูลประจำปี' if current_locale == 'th' else 'Annual results' }}: <strong>{{ selected_year }}</strong>{% if comparison_year %} · {{ 'เปรียบเทียบกับ' if current_locale == 'th' else 'Compared with' }} <strong>{{ comparison_year }}</strong>{% endif %}</p>
+  {% if totals is defined and totals.persons == 0 %}<p class="mt-2">{{ 'ยังไม่มีข้อมูลในปีที่เลือก กรุณาเลือกปีอื่นเพื่อดูข้อมูล' if current_locale == 'th' else 'No data is available for this year yet. Select another year to view its results.' }}</p>{% endif %}
+  <p class="is-size-7 has-text-grey">{{ 'รูปแบบสุขภาพระยะยาวใช้ข้อมูลถึงปีที่รายงานเท่านั้น' if current_locale == 'th' else 'Longitudinal archetypes use observations through the reporting year only.' }}</p>
+  {% if selected_year == 2026 %}<p class="has-text-warning-dark mt-2">{{ 'ข้อมูลปี 2026 เป็นข้อมูลบางส่วน ถึงวันที่ 1 ตุลาคม และยังไม่ครอบคลุมทุกหน่วยงาน' if current_locale == 'th' else 'The 2026 extract ends on October 1 and does not yet cover all organizations.' }}</p>{% endif %}
+</section>
+{% endif %}

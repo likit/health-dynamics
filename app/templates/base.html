@@ -107,6 +107,11 @@
         <main class="app-panel p-5">
           {% block content %}{% endblock %}
         </main>
+        {% if config.DEBUG and debug_template_name %}
+        <footer class="has-text-centered has-text-grey is-size-7 mt-5" aria-label="Debug information">
+          Template: <code>{{ debug_template_name }}</code>
+        </footer>
+        {% endif %}
       </div>
     </div>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>

@@ -1,0 +1,17 @@
+{% if search_query %}
+  {% if organizations %}
+  <p class="has-text-grey mb-3">{{ 'ผลการค้นหา (สูงสุด 20 รายการ)' if current_locale == 'th' else 'Matching organizations (up to 20)' }}</p>
+  <ul>
+    {% for organization in organizations %}
+    <li class="mb-4">
+      <a class="table-link" href="{{ url_for('main.organization_detail', organization_key=organization.organization_key, lang=current_locale) }}">{{ organization.name }}</a>
+      {% if organization.parent %}<p class="is-size-7 has-text-grey">{{ organization.parent.name }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>{{ 'ไม่พบหน่วยงาน ลองใช้คำค้นอื่น' if current_locale == 'th' else 'No organizations match. Try another name or code.' }}</p>
+  {% endif %}
+{% else %}
+  <p class="has-text-grey">{{ 'เริ่มพิมพ์เพื่อค้นหาหน่วยงานของคุณ' if current_locale == 'th' else 'Start typing to find your organization.' }}</p>
+{% endif %}

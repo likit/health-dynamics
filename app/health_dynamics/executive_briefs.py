@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -23,6 +22,7 @@ from app.health_dynamics.insight_rules import (
     build_verified_insight_packets,
     select_top_priority_insights,
 )
+from analytics.brief_format import parse_brief_sections, missing_brief_sections
 from analytics.llm_client import LocalLLMError, generate_dashboard_summary
 
 
@@ -78,10 +78,11 @@ def build_dashboard_verified_insights(yoy_brief: dict) -> list[dict]:
     )
 
 
-def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str) -> str:
+def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None) -> str:
     serialized = json.dumps(
         {
             "year": year,
+            "previous_year": previous_year,
             "brief_type": brief_type,
             "insight_packets": insight_packets,
             "locale": normalize_locale(locale),
@@ -91,62 +92,6 @@ def calculate_data_signature(*, year: int, brief_type: str, insight_packets: lis
     )
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
-
-def parse_brief_sections(summary_text: str) -> dict:
-    sections = {
-        "headline": "",
-        "executive_summary": "",
-        "why_it_matters": "",
-        "suggested_next_exploration": [],
-    }
-    current_key: str | None = None
-    buffers: dict[str, list[str]] = {
-        "headline": [],
-        "executive_summary": [],
-        "why_it_matters": [],
-        "suggested_next_exploration": [],
-    }
-
-    heading_aliases = {
-        "headline": ("Headline", "หัวข้อ", "พาดหัว"),
-        "executive_summary": ("Executive Summary", "สรุปผู้บริหาร", "บทสรุปผู้บริหาร"),
-        "why_it_matters": ("Why It Matters", "เหตุใดจึงสำคัญ", "ความสำคัญ"),
-        "suggested_next_exploration": (
-            "Suggested Next Exploration",
-            "การสำรวจต่อไปที่แนะนำ",
-            "ข้อเสนอแนะสำหรับการสำรวจต่อไป",
-        ),
-    }
-
-    for raw_line in summary_text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        heading_line = re.sub(r"^#{1,6}\s*", "", line).replace("**", "").replace("__", "").strip()
-        matched_heading = False
-        for section_key, aliases in heading_aliases.items():
-            alias_pattern = "|".join(re.escape(alias) for alias in aliases)
-            match = re.match(rf"^(?:{alias_pattern})\s*[:：-]?\s*(.*)$", heading_line, flags=re.IGNORECASE)
-            if match is None:
-                continue
-            current_key = section_key
-            inline_content = match.group(1).strip()
-            if inline_content:
-                buffers[current_key].append(inline_content)
-            matched_heading = True
-            break
-        if matched_heading:
-            continue
-        if current_key == "suggested_next_exploration":
-            buffers[current_key].append(line.removeprefix("-").strip())
-        elif current_key is not None:
-            buffers[current_key].append(line)
-
-    sections["headline"] = "\n".join(buffers["headline"]).strip()
-    sections["executive_summary"] = "\n".join(buffers["executive_summary"]).strip()
-    sections["why_it_matters"] = "\n".join(buffers["why_it_matters"]).strip()
-    sections["suggested_next_exploration"] = [item for item in buffers["suggested_next_exploration"] if item]
-    return sections
 
 
 def serialize_brief_record(record: ExecutiveBrief, *, locale: str | None = None) -> dict:
@@ -240,6 +185,7 @@ def load_or_create_executive_brief(
     )
     data_signature = calculate_data_signature(
         year=latest_year,
+        previous_year=yoy_brief.get("previous_year"),
         brief_type=brief_type,
         insight_packets=insight_packets,
         locale=active_locale,
@@ -295,7 +241,7 @@ def load_or_create_executive_brief(
         )
 
     sections = parse_brief_sections(summary_text)
-    if not sections["headline"]:
+    if missing_brief_sections(summary_text):
         sections = parse_brief_sections(build_fallback_executive_brief(insight_packets, locale=active_locale))
         generation_status = "fallback"
         validation_status = "passed"

@@ -12,6 +12,21 @@ from config import Config
 
 
 class BuildClientTests(unittest.TestCase):
+    def test_brief_retries_response_with_missing_sections(self):
+        complete = (
+            "Headline:\nA finding\nExecutive Summary:\nA summary\n"
+            "Why It Matters:\nA reason\nSuggested Next Exploration:\n- Investigate"
+        )
+        with (
+            patch.object(Config, "SCB_TYPHOON_API_KEY", ""),
+            patch.object(LocalLLMClient, "chat", side_effect=["Unstructured prose", complete]) as chat,
+            patch("analytics.llm_client.validate_generated_summary", return_value=(True, [])),
+        ):
+            summary, _ = generate_dashboard_summary({"verified_insights": []},
+                base_url="http://localhost:11434/v1", model="local-test", api_key="ollama")
+        self.assertEqual(summary, complete)
+        self.assertEqual(chat.call_count, 2)
+
     def test_thai_dashboard_answer_requires_direct_thai_output(self):
         with (
             patch.object(Config, "SCB_TYPHOON_API_KEY", ""),

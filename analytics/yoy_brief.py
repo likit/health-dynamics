@@ -29,7 +29,7 @@ MEASURE_CODES = [code for code in THRESHOLD_RULES if code != "BMI"]
 YOY_MEASURE_CODES = ["BMI", *MEASURE_CODES]
 
 
-def generate_yoy_brief(*, locale: str = "en") -> dict:
+def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_year: int | None = None) -> dict:
     """
     Build an aggregated year-over-year briefing payload.
 
@@ -46,14 +46,22 @@ def generate_yoy_brief(*, locale: str = "en") -> dict:
     """
 
     years = load_available_years()
-    if len(years) < 2:
+    latest_year = year if year is not None else (years[-1] if years else None)
+    if latest_year is not None and latest_year not in years:
+        return {"available": False, "latest_year": latest_year, "previous_year": previous_year,
+                "reason": f"No checkup data is available for reporting year {latest_year}."}
+    earlier_years = [value for value in years if latest_year is not None and value < latest_year]
+    if previous_year is None:
+        previous_year = earlier_years[-1] if earlier_years else None
+    elif previous_year not in earlier_years:
+        raise ValueError("Comparison year must be an available year before the reporting year")
+    if latest_year is None or previous_year is None:
         return {
             "available": False,
+            "latest_year": latest_year,
+            "previous_year": previous_year,
             "reason": "Year-over-year briefing requires at least two checkup years.",
         }
-
-    latest_year = years[-1]
-    previous_year = years[-2]
 
     previous_snapshot_people = load_snapshot_population(previous_year)
     latest_snapshot_people = load_snapshot_population(latest_year)
@@ -71,7 +79,7 @@ def generate_yoy_brief(*, locale: str = "en") -> dict:
         latest_measure_maps,
     )
 
-    trajectory_rows = load_year_pair_trajectory_rows(previous_year, latest_year)
+    trajectory_rows = load_selected_year_movements(previous_year, latest_year, previous_measure_maps, latest_measure_maps)
     trajectory_movement = summarize_trajectory_movement(trajectory_rows)
     trajectory_measure_summary = summarize_trajectory_by_measure(
         trajectory_rows,
@@ -136,6 +144,30 @@ def load_available_years() -> list[int]:
         .all()
     )
     return [year for (year,) in rows]
+
+
+def load_selected_year_movements(previous_year, latest_year, previous_maps=None, latest_maps=None):
+    """Compare latest observations at the two selected endpoints, even across gaps."""
+    from analytics.trajectory import classify_trajectory_direction, classify_risk_direction
+    previous_maps = previous_maps if previous_maps is not None else load_year_measure_maps(previous_year)
+    latest_maps = latest_maps if latest_maps is not None else load_year_measure_maps(latest_year)
+    people = {person.person_key: person for person in DimPerson.query.all()}
+    names = dict(db.session.query(DimMeasure.measure_code, DimMeasure.measure_name).all())
+    rows = []
+    for code in YOY_MEASURE_CODES:
+        old, new = previous_maps[code], latest_maps[code]
+        for person_key in old.keys() & new.keys():
+            before, after = old[person_key], new[person_key]
+            if before is None or after is None:
+                continue
+            previous_status, current_status = classify_status(code, before), classify_status(code, after)
+            percent = ((after - before) / before * 100) if before else None
+            rows.append(dict(person_key=person_key, measure_code=code, measure_name=names.get(code, code),
+                department=people[person_key].department or "", from_year=previous_year, to_year=latest_year,
+                status_transition=f"{previous_status}_to_{current_status}",
+                trajectory_class=classify_trajectory_direction(code, percent),
+                risk_direction=classify_risk_direction(previous_status, current_status)))
+    return rows
 
 
 def load_snapshot_population(year: int) -> set[int]:

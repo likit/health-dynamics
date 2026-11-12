@@ -1,5 +1,45 @@
 from app import db
 from datetime import datetime, UTC
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session
+
+
+class DimOrganization(db.Model):
+    """An organization at any level of an organizational tree."""
+
+    __tablename__ = "dim_organization"
+    __table_args__ = (
+        db.CheckConstraint("parent_key IS NULL OR parent_key != organization_key", name="organization_not_own_parent"),
+    )
+
+    organization_key = db.Column(db.Integer, primary_key=True)
+    organization_code = db.Column(db.String(100), unique=True, nullable=False)
+    name = db.Column(db.String(255), nullable=False)
+    organization_type = db.Column(db.String(64), nullable=True)
+    parent_key = db.Column(db.Integer, db.ForeignKey("dim_organization.organization_key"), nullable=True, index=True)
+    parent = db.relationship("DimOrganization", remote_side=[organization_key], back_populates="children")
+    children = db.relationship("DimOrganization", back_populates="parent", passive_deletes="all")
+
+
+@event.listens_for(Session, "before_flush")
+def validate_organization_hierarchy(session, flush_context, instances):
+    for organization in session.new.union(session.dirty):
+        if not isinstance(organization, DimOrganization):
+            continue
+        seen = set()
+        current = organization
+        while current is not None:
+            identity = current.organization_key if current.organization_key is not None else id(current)
+            if identity in seen:
+                raise ValueError("Organization hierarchy cannot contain a cycle")
+            seen.add(identity)
+            state = inspect(current)
+            if state.attrs.parent.history.has_changes():
+                current = current.parent
+            elif state.attrs.parent_key.history.has_changes():
+                current = session.get(DimOrganization, current.parent_key) if current.parent_key is not None else None
+            else:
+                current = current.parent
 
 
 class DimPerson(db.Model):
@@ -154,6 +194,8 @@ class FactPersonCheckupSnapshot(db.Model):
     __tablename__ = "fact_person_checkup_snapshot"
 
     snapshot_key = db.Column(db.Integer, primary_key=True)
+    organization_key = db.Column(db.Integer, db.ForeignKey("dim_organization.organization_key"), nullable=True, index=True)
+    organization = db.relationship("DimOrganization")
     person_key = db.Column(
         db.Integer,
         db.ForeignKey("dim_person.person_key"),

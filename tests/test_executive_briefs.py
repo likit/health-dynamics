@@ -316,6 +316,18 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
         self.assertEqual(sections["why_it_matters"], "ผู้บริหารควรติดตามแนวโน้ม")
         self.assertEqual(sections["suggested_next_exploration"], ["เปรียบเทียบตามหน่วยงาน"])
 
+    def test_parser_accepts_numbered_headings(self):
+        sections = parse_brief_sections(
+            "## 1. **หัวข้อ:** ประเด็นหลัก\n"
+            "2) สรุปผู้บริหาร: ภาพรวม\n"
+            "๓. เหตุใดจึงสำคัญ: ความสำคัญ\n"
+            "4. การสำรวจต่อไปที่แนะนำ:\n- ตรวจสอบหน่วยงาน"
+        )
+        self.assertEqual(sections["headline"], "ประเด็นหลัก")
+        self.assertEqual(sections["executive_summary"], "ภาพรวม")
+        self.assertEqual(sections["why_it_matters"], "ความสำคัญ")
+        self.assertEqual(sections["suggested_next_exploration"], ["ตรวจสอบหน่วยงาน"])
+
 
 if __name__ == "__main__":
     unittest.main()

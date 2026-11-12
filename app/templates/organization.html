@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ organization.name }} · Health Dynamics{% endblock %}
+{% block content %}
+<a href="{{ url_for('main.home', lang=current_locale) }}">{{ 'กลับไปค้นหาหน่วยงาน' if current_locale == 'th' else 'Back to organization search' }}</a>
+<h1 class="title is-3 mt-4">{{ organization.name }}</h1>
+{% if organization.parent %}<p class="subtitle">{{ organization.parent.name }}</p>{% endif %}
+<p class="mb-4">{{ 'จำนวนผู้เข้ารับการตรวจและรายการตรวจ รวมหน่วยงานย่อยทั้งหมด' if current_locale == 'th' else 'Screened participants and checkups, including all child organizations.' }}</p>
+{% if years %}
+<div class="table-container">
+<table class="table is-fullwidth">
+  <thead><tr><th>{{ 'ปี' if current_locale == 'th' else 'Year' }}</th><th>{{ 'ผู้เข้ารับการตรวจ' if current_locale == 'th' else 'Participants' }}</th><th>{{ 'รายการตรวจ' if current_locale == 'th' else 'Checkups' }}</th></tr></thead>
+  <tbody>{% for year, participants, checkups in years %}<tr><td>{{ year }}</td><td>{{ participants if participants >= minimum_cell_size else ('ปกปิด' if current_locale == 'th' else 'Suppressed') }}</td><td>{{ checkups if participants >= minimum_cell_size else ('ปกปิด' if current_locale == 'th' else 'Suppressed') }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% else %}<p>{{ 'ยังไม่มีข้อมูลการตรวจที่เชื่อมกับหน่วยงานนี้' if current_locale == 'th' else 'No checkup data is linked to this organization yet.' }}</p>{% endif %}
+{% endblock %}

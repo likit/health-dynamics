@@ -20,6 +20,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+from analytics.brief_format import missing_brief_sections
+
 if load_dotenv is not None:
     load_dotenv(BASE_DIR / ".env")
 
@@ -307,6 +309,16 @@ def generate_dashboard_summary(
             f"Verified insight packets:\n{json.dumps(llm_payload, indent=2)}"
         )
 
+    section_headings = (
+        ("หัวข้อ", "สรุปผู้บริหาร", "เหตุใดจึงสำคัญ", "การสำรวจต่อไปที่แนะนำ")
+        if active_locale == "th" else
+        ("Headline", "Executive Summary", "Why It Matters", "Suggested Next Exploration")
+    )
+    base_system_prompt += (
+        "\nRequired output format: include all four headings below exactly, each on its own line. "
+        "Put non-empty content below every heading. Do not return JSON or omit headings.\n"
+        + "\n\n".join(heading + ":\n..." for heading in section_headings)
+    )
     retry_prompt = base_system_prompt + (
         " คำตอบก่อนหน้าไม่ผ่านการตรวจสอบ ให้เขียนใหม่เป็นภาษาไทยทั้งหมดและใช้ถ้อยคำให้ตรงกับรูปแบบของแต่ละตัวชี้วัด"
         if active_locale == "th"
@@ -317,6 +329,9 @@ def generate_dashboard_summary(
     def generate_with(candidate: LocalLLMClient) -> str | None:
         summary = candidate.chat(system_prompt=base_system_prompt, user_prompt=user_prompt)
         is_valid, issues = validate_generated_summary(summary, verified_insights, locale=active_locale)
+        missing = missing_brief_sections(summary)
+        is_valid = is_valid and not missing
+        issues = [*issues, *[f"missing_section:{section}" for section in missing]]
         if is_valid:
             return summary
 
@@ -332,6 +347,9 @@ def generate_dashboard_summary(
             verified_insights,
             locale=active_locale,
         )
+        missing = missing_brief_sections(retry_summary)
+        retry_valid = retry_valid and not missing
+        retry_issues = [*retry_issues, *[f"missing_section:{section}" for section in missing]]
         if retry_valid:
             return retry_summary
 

@@ -46,7 +46,7 @@ class LocalizationTestCase(unittest.TestCase):
         self.assertIn('lang="th"', html)
         self.assertIn("แดชบอร์ด", html)
         self.assertIn('href="/dashboard?lang=en"', html)
-        self.assertIn('fetch("/dashboard/ask-ai?lang=th"', html)
+        self.assertIn('fetch("/dashboard/ask-ai?lang=th', html)
 
     def test_thai_dashboard_prioritizes_archetypes_and_links_to_evidence(self) -> None:
         response = self.client.get("/dashboard?lang=th")
@@ -56,7 +56,7 @@ class LocalizationTestCase(unittest.TestCase):
         self.assertIn("การวิเคราะห์อาร์คีไทป์", html)
         self.assertNotIn("เหตุผลสำคัญ", html)
         self.assertIn("ดูหลักฐานสนับสนุน", html)
-        self.assertIn('href="/dashboard/evidence?lang=th"', html)
+        self.assertIn('href="/dashboard/evidence?lang=th', html)
         self.assertLess(html.index("การวิเคราะห์อาร์คีไทป์"), html.index("นักวิเคราะห์สุขภาพประชากรของคุณ"))
         self.assertNotIn("การสำรวจที่แนะนำ", html)
         self.assertNotIn("Health Movement Analysis", html)

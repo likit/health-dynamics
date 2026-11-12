@@ -1,6 +1,6 @@
 import click
 from dotenv import load_dotenv
-from flask import Flask, g, request, session
+from flask import Flask, before_render_template, g, request, session
 from flask_sqlalchemy import SQLAlchemy
 
 from app.health_dynamics.localization import (
@@ -19,9 +19,15 @@ load_dotenv()
 db = SQLAlchemy()
 
 
+def add_debug_template_name(sender, template, context, **extra):
+    if sender.debug:
+        context["debug_template_name"] = template.name
+
+
 def create_app(config_object: str = "config.Config") -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_object)
+    before_render_template.connect(add_debug_template_name, sender=app)
 
     db.init_app(app)
     from app import models
@@ -71,6 +77,13 @@ def register_locale_hooks(app: Flask) -> None:
 
 
 def register_commands(app: Flask) -> None:
+    @app.cli.command("rebuild-analytics")
+    def rebuild_analytics_command() -> None:
+        from analytics.pipeline import rebuild_analytics
+
+        for name, stats in rebuild_analytics().items():
+            click.echo(f"{name}: {stats}")
+
     @app.cli.command("init-db")
     def init_db_command() -> None:
         db.create_all()

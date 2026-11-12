@@ -4,9 +4,28 @@
 
 {% block content %}
 <section class="mb-6">
-  <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Warehouse Overview</p>
   <h1 class="title is-2 mb-2">Health Dynamics</h1>
-  <p class="subtitle is-5 has-text-grey mb-0">Current record counts from the star schema warehouse.</p>
+  <p class="subtitle is-5 has-text-grey mb-0">{{ 'ค้นหาหน่วยงานของคุณเพื่อสำรวจข้อมูลสุขภาพบุคลากร' if current_locale == 'th' else 'Find your organization to explore employee health data.' }}</p>
+</section>
+
+<section class="box mb-6" aria-labelledby="organization-search-title">
+  <h2 id="organization-search-title" class="title is-4">{{ 'ค้นหาหน่วยงาน' if current_locale == 'th' else 'Find your organization' }}</h2>
+  <form method="get" action="{{ url_for('main.home') }}" role="search"
+        hx-get="{{ url_for('main.home') }}" hx-target="#organization-results"
+        hx-trigger="input changed delay:300ms from:#organization-query, submit"
+        hx-sync="this:replace">
+    <input type="hidden" name="lang" value="{{ current_locale }}">
+    <label class="label" for="organization-query">{{ 'ชื่อหรือรหัสหน่วยงาน' if current_locale == 'th' else 'Organization name or code' }}</label>
+    <div class="field is-grouped is-grouped-multiline">
+      <div class="control is-expanded">
+        <input class="input is-medium" id="organization-query" name="q" type="search" value="{{ search_query }}" placeholder="{{ 'เช่น คณะวิทยาศาสตร์' if current_locale == 'th' else 'For example, คณะวิทยาศาสตร์ or MU' }}">
+      </div>
+      <div class="control"><button class="button is-primary is-medium" type="submit">{{ 'ค้นหา' if current_locale == 'th' else 'Search' }}</button></div>
+    </div>
+  </form>
+  <div id="organization-results" class="mt-5" role="status" aria-live="polite" aria-atomic="true">
+    {% include "_organization_results.html" %}
+  </div>
 </section>
 
 <section class="columns is-variable is-4">
@@ -36,4 +55,8 @@
     <a class="button is-light is-medium" href="{{ url_for('main.persons') }}">Browse Persons</a>
   </div>
 </section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
 {% endblock %}

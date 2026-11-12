@@ -79,6 +79,7 @@ def build_exploration_context(
     pattern: str | None,
     *,
     locale: str = DEFAULT_LOCALE,
+    previous_year: int | None = None,
 ) -> dict:
     active_locale = normalize_locale(locale)
     if year is None or not metric or not dimension:
@@ -113,13 +114,22 @@ def build_exploration_context(
             "message": translate("explore.no_data", locale=active_locale),
         }
 
-    previous_year = years[year_index - 1]
+    selected_pair = previous_year is not None
+    if previous_year is None:
+        previous_year = years[year_index - 1]
+    elif previous_year not in years or previous_year >= year:
+        return {"available": False, "message": translate("explore.no_data", locale=active_locale)}
+    endpoint_rows = None
+    if selected_pair:
+        from analytics.yoy_brief import load_selected_year_movements
+        endpoint_rows = [row for row in load_selected_year_movements(previous_year, year) if row["measure_code"] == metric]
     grouped_results = load_grouped_exploration_results(
         year=year,
         previous_year=previous_year,
         metric=metric,
         dimension=dimension,
         locale=active_locale,
+        trajectory_rows=endpoint_rows,
     )
     if not grouped_results:
         return {
@@ -173,12 +183,14 @@ def load_grouped_exploration_results(
     metric: str,
     dimension: str,
     locale: str = DEFAULT_LOCALE,
+    trajectory_rows: list[dict] | None = None,
 ) -> list[dict]:
-    trajectory_rows = load_trajectory_dimension_rows(
-        year=year,
-        previous_year=previous_year,
-        metric=metric,
-    )
+    if trajectory_rows is None:
+        trajectory_rows = load_trajectory_dimension_rows(
+            year=year,
+            previous_year=previous_year,
+            metric=metric,
+        )
     if not trajectory_rows:
         return []
 

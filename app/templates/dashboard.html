@@ -164,12 +164,13 @@
 {% endblock %}
 
 {% block content %}
+{% include "_dashboard_years.html" %}
 {% if evidence_only %}
 <section class="mb-5">
   <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.supporting_evidence.kicker }}</p>
   <h1 class="title is-2 mb-3">{{ dashboard_copy.supporting_evidence.title }}</h1>
   <p class="table-caption mb-4">{{ dashboard_copy.supporting_evidence.description }}</p>
-  <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale) }}">{{ dashboard_copy.supporting_evidence.back }}</a>
+  <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department) }}">{{ dashboard_copy.supporting_evidence.back }}</a>
 </section>
 {% else %}
 <section class="mb-5">
@@ -224,7 +225,7 @@
           {% for action in persisted_executive_brief.exploration_actions %}
           <a
             class="button is-light"
-            href="{{ url_for('main.dashboard_explore', year=action.year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale) }}"
+            href="{{ url_for('main.dashboard_explore', year=action.year, previous_year=comparison_year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale) }}"
           >{{ action.label }}</a>
           {% endfor %}
           {% if not persisted_executive_brief.exploration_actions %}
@@ -268,7 +269,7 @@
       </div>
     </div>
     <div class="level-right">
-      <a class="button is-link is-light" href="{{ url_for('main.dashboard_participation', lang=current_locale) }}">{{ participation_copy.open_page }}</a>
+      <a class="button is-link is-light" href="{{ url_for('main.dashboard_participation', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department) }}">{{ participation_copy.open_page }}</a>
     </div>
   </div>
 
@@ -440,7 +441,7 @@
 <section class="mb-5">
   <div class="box section-card has-text-centered">
     <p class="table-caption mb-3">{{ dashboard_copy.supporting_evidence.description }}</p>
-    <a class="button is-link is-light" href="{{ url_for('main.dashboard_evidence', lang=current_locale) }}">{{ dashboard_copy.supporting_evidence.open }}</a>
+    <a class="button is-link is-light" href="{{ url_for('main.dashboard_evidence', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department) }}">{{ dashboard_copy.supporting_evidence.open }}</a>
   </div>
 </section>
 {% endif %}
@@ -860,6 +861,7 @@
     <h2 class="title is-3 mb-1">{{ dashboard_copy.data_quality.title }}</h2>
     {% if data_quality_summary.available %}
     <p class="table-caption mb-4">{{ dashboard_copy.data_quality.description }}</p>
+    <p class="table-caption mb-4">{{ 'การตรวจสอบคุณภาพข้อมูลครอบคลุมทุกปีในชุดข้อมูล' if current_locale == 'th' else 'Data quality checks cover all years in the dataset.' }}</p>
     <div class="columns is-variable is-4">
       <div class="column">
         <div class="box risk-card">
@@ -962,7 +964,7 @@
         regenerateExecutiveBriefButton.disabled = true;
         regenerateExecutiveBriefButton.textContent = "{{ dashboard_copy.status.regenerating }}";
         try {
-          await fetch("{{ url_for('main.dashboard_regenerate_executive_brief', lang=current_locale) }}", { method: "POST" });
+          await fetch({{ url_for('main.dashboard_regenerate_executive_brief', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department) | tojson }}, { method: "POST" });
           window.location.reload();
         } finally {
           regenerateExecutiveBriefButton.disabled = false;
@@ -989,7 +991,7 @@
       askStatusElement.textContent = "{{ dashboard_copy.ask_ai.generating }}";
 
       try {
-        const response = await fetch("{{ url_for('main.dashboard_ask_ai', lang=current_locale) }}", {
+        const response = await fetch({{ url_for('main.dashboard_ask_ai', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department) | tojson }}, {
           method: "POST",
           headers: {
             "Content-Type": "application/json"
