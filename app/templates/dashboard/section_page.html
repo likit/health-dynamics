@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ section_title }} · Health Dynamics{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">{% endblock %}
+{% block content %}
+<a class="button is-light mb-4" href="{{ url_for('main.dashboard_evidence' if evidence_only else 'main.dashboard', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department, organization_id=selected_organization_id) }}">{{ 'กลับไปแดชบอร์ด' if current_locale == 'th' else 'Back to dashboard' }}</a>
+{% include "dashboard/_section.html" %}
+{% endblock %}
+{% block extra_scripts %}{% include "dashboard/_scripts.html" %}{% endblock %}

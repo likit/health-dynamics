@@ -1,9 +1,16 @@
 # Data Warehouse ER Diagram
 
-This Mermaid ER diagram reflects the current warehouse tables defined in [app/models.py](/Users/likitpreeyanon/projects/health-dynamics/app/models.py) and present in `health_dynamics.db`.
+This Mermaid ER diagram reflects the current warehouse tables defined in [app/models.py](/Users/likitpreeyanon/projects/health-dynamics/app/models.py) after running the schema initializer.
 
 ```mermaid
 erDiagram
+    DIM_CAMPUS {
+        int campus_key PK
+        string name
+        float latitude
+        float longitude
+    }
+
     DIM_PERSON {
         int person_key PK
         string cms_code UK
@@ -39,6 +46,7 @@ erDiagram
 
     FACT_PERSON_CHECKUP_SNAPSHOT {
         int snapshot_key PK
+        int campus_key FK
         int person_key FK
         int date_key FK
         int age
@@ -104,6 +112,7 @@ erDiagram
     DIM_DATE ||--o{ FACT_CHECKUP_MEASUREMENT : recorded_on
     DIM_MEASURE ||--o{ FACT_CHECKUP_MEASUREMENT : measures
 
+    DIM_CAMPUS |o--o{ FACT_PERSON_CHECKUP_SNAPSHOT : located_at
     DIM_PERSON ||--o{ FACT_PERSON_CHECKUP_SNAPSHOT : has
     DIM_DATE ||--o{ FACT_PERSON_CHECKUP_SNAPSHOT : captured_on
 
@@ -131,3 +140,21 @@ erDiagram
 - `fact_population_forecast` is aggregated at the measure and base-date level, not the person level.
 - `fact_data_quality` is an audit fact table and only links to `dim_measure` when a check is measure-specific.
 - `executive_brief` and `exploration_brief` exist in the same database but are application output tables, not part of the warehouse star schema.
+
+## Campus dimension
+
+`dim_campus` stores a required name and optional WGS84 latitude/longitude in
+decimal degrees. Coordinates must be supplied together; latitude is bounded
+by -90 to 90 and longitude by -180 to 180. `campus_key` on each checkup snapshot
+is nullable, so historical checkups without confirmed campus data remain valid.
+Campus is independent of the organization tree: an organization can operate at
+multiple campuses, and a person's campus can change between checkups.
+
+Run `.venv/bin/python -m flask --app app:create_app init-db` to create the campus
+table and add the nullable indexed foreign key to an existing SQLite database.
+The upgrade is repeatable and preserves existing records. Existing non-SQLite
+databases need an explicit migration for missing snapshot columns.
+
+The MU CSV importer also runs this upgrade. The current CSV files do not contain
+campus information, so imports leave campus assignments empty. This change adds
+storage only; campus import mapping and dashboard filters are future work.

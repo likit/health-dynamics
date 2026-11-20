@@ -5,6 +5,7 @@ from collections import defaultdict
 from sqlalchemy.orm import aliased
 
 from app import db
+from analytics.organization_scope import snapshot_scope
 from app.health_dynamics.localization import (
     DEFAULT_LOCALE,
     localized_drilldown_label,
@@ -80,6 +81,7 @@ def build_exploration_context(
     *,
     locale: str = DEFAULT_LOCALE,
     previous_year: int | None = None,
+    organization_key: int | None = None,
 ) -> dict:
     active_locale = normalize_locale(locale)
     if year is None or not metric or not dimension:
@@ -100,7 +102,7 @@ def build_exploration_context(
             "message": translate("explore.no_data", locale=active_locale),
         }
 
-    years = load_available_years()
+    years = load_available_years(organization_key=organization_key)
     if year not in years:
         return {
             "available": False,
@@ -120,9 +122,9 @@ def build_exploration_context(
     elif previous_year not in years or previous_year >= year:
         return {"available": False, "message": translate("explore.no_data", locale=active_locale)}
     endpoint_rows = None
-    if selected_pair:
+    if selected_pair or organization_key is not None:
         from analytics.yoy_brief import load_selected_year_movements
-        endpoint_rows = [row for row in load_selected_year_movements(previous_year, year) if row["measure_code"] == metric]
+        endpoint_rows = [row for row in load_selected_year_movements(previous_year, year, organization_key=organization_key) if row["measure_code"] == metric]
     grouped_results = load_grouped_exploration_results(
         year=year,
         previous_year=previous_year,
@@ -130,6 +132,7 @@ def build_exploration_context(
         dimension=dimension,
         locale=active_locale,
         trajectory_rows=endpoint_rows,
+        organization_key=organization_key,
     )
     if not grouped_results:
         return {
@@ -147,6 +150,7 @@ def build_exploration_context(
 
     return {
         "available": True,
+        "organization_key": organization_key,
         "year": year,
         "previous_year": previous_year,
         "metric": metric,
@@ -184,6 +188,7 @@ def load_grouped_exploration_results(
     dimension: str,
     locale: str = DEFAULT_LOCALE,
     trajectory_rows: list[dict] | None = None,
+    organization_key=None,
 ) -> list[dict]:
     if trajectory_rows is None:
         trajectory_rows = load_trajectory_dimension_rows(
@@ -195,7 +200,7 @@ def load_grouped_exploration_results(
         return []
 
     if dimension == "age_group":
-        age_groups = load_age_groups_for_year(year, locale=locale)
+        age_groups = load_age_groups_for_year(year, locale=locale, organization_key=organization_key)
         for row in trajectory_rows:
             row["group"] = age_groups.get(row["person_key"], localized_text("Unknown", "ไม่ทราบ", locale=locale))
     elif dimension == "sex":
@@ -280,14 +285,14 @@ def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str
     ]
 
 
-def load_age_groups_for_year(year: int, *, locale: str = DEFAULT_LOCALE) -> dict[int, str]:
+def load_age_groups_for_year(year: int, *, locale: str = DEFAULT_LOCALE, organization_key=None) -> dict[int, str]:
     rows = (
         db.session.query(
             FactPersonCheckupSnapshot.person_key,
             FactPersonCheckupSnapshot.age,
         )
         .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
-        .filter(DimDate.checkup_year == year)
+        .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
         .order_by(
             FactPersonCheckupSnapshot.person_key.asc(),
             DimDate.checkup_date.desc(),

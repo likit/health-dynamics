@@ -45,7 +45,7 @@ class OrganizationSearchTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertIn("คณะวิทยาศาสตร์", text)
             self.assertNotIn("Other institution", text)
-            self.assertIn(f"/organizations/{self.faculty_key}", text)
+            self.assertIn(f"organization_id={self.faculty_key}", text)
 
     def test_no_match_and_literal_wildcards(self):
         for query in ("unknown organization", "%", "_"):
@@ -62,7 +62,7 @@ class OrganizationSearchTest(unittest.TestCase):
     def test_thai_and_empty_database(self):
         self.assertIn("ค้นหาหน่วยงาน", self.client.get("/?lang=th").get_data(as_text=True))
         initial = self.client.get("/?lang=en").get_data(as_text=True)
-        self.assertNotIn(f"/organizations/{self.faculty_key}", initial)
+        self.assertNotIn(f"organization_id={self.faculty_key}", initial)
         self.assertNotIn("Other institution", initial)
         db.drop_all()
         db.create_all()
@@ -71,7 +71,7 @@ class OrganizationSearchTest(unittest.TestCase):
     def test_live_search_returns_results_only_and_clears_on_empty_query(self):
         response = self.client.get("/", query_string={"q": "วิทยาศาสตร์", "lang": "th"}, headers={"HX-Request": "true"})
         text = response.get_data(as_text=True)
-        self.assertIn(f"/organizations/{self.faculty_key}", text)
+        self.assertIn(f"organization_id={self.faculty_key}", text)
         self.assertIn("ผลการค้นหา", text)
         self.assertNotIn("<html", text)
         self.assertIn("HX-Request", response.headers["Vary"])

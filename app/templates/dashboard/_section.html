@@ -1,0 +1,27 @@
+<section id="dashboard-{{ section_key }}" data-dashboard-section data-section-state="{{ 'loaded' if section_loaded else 'loading' }}"
+         aria-label="{{ section_title }}" aria-busy="{{ 'false' if section_loaded else 'true' }}"
+         {% if not section_loaded %}hx-get="{{ section_url }}" hx-trigger="{{ section_trigger }}" hx-swap="outerHTML" hx-request='{"timeout":120000}'{% endif %}>
+  {% if section_loaded %}
+    {% include section_template %}
+  {% else %}
+  <div class="box dashboard-skeleton mb-5" data-section-skeleton>
+    <h2 class="title is-4">{{ section_title }}</h2>
+    <p class="is-size-7 has-text-grey mb-4" role="status">{{ 'กำลังโหลด…' if current_locale == 'th' else 'Loading…' }}</p>
+    <div class="skeleton-line skeleton-heading" aria-hidden="true"></div>
+    <div class="skeleton-stats" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="skeleton-line" aria-hidden="true"></div><div class="skeleton-line skeleton-short" aria-hidden="true"></div>
+    <noscript><a href="{{ section_url }}">{{ 'เปิดส่วนนี้' if current_locale == 'th' else 'Open this section' }}</a></noscript>
+  </div>
+  {% endif %}
+  <form data-section-error hidden class="notification is-warning is-light mb-5" method="get" action="{{ url_for('main.dashboard_section', section_key=section_key) }}"
+        hx-get="{{ section_url }}" hx-target="#dashboard-{{ section_key }}" hx-swap="outerHTML" hx-disabled-elt="find button" hx-request='{"timeout":120000}'>
+    <h2 class="title is-4">{{ section_title }}</h2>
+    <p role="alert" class="mb-3">{{ 'ไม่สามารถโหลดส่วนนี้ได้ กรุณาลองอีกครั้ง' if current_locale == 'th' else 'This section could not be loaded. Please try again.' }}</p>
+    <input type="hidden" name="lang" value="{{ current_locale }}">
+    <input type="hidden" name="year" value="{{ selected_year }}">
+    {% if comparison_year %}<input type="hidden" name="previous_year" value="{{ comparison_year }}">{% endif %}
+    {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+    {% if participation_department %}<input type="hidden" name="department" value="{{ participation_department }}">{% endif %}
+    <button class="button is-small" type="submit">{{ 'ลองอีกครั้ง' if current_locale == 'th' else 'Retry' }}</button>
+  </form>
+</section>

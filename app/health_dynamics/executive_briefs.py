@@ -64,6 +64,8 @@ def ensure_executive_brief_table() -> None:
         db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN diagnostic_code VARCHAR(64)"))
     if "diagnostic_message" not in existing_columns:
         db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN diagnostic_message TEXT"))
+    if "visual_recommendation_json" not in existing_columns:
+        db.session.execute(text("ALTER TABLE executive_brief ADD COLUMN visual_recommendation_json TEXT"))
     db.session.execute(text("UPDATE executive_brief SET locale = 'en' WHERE locale IS NULL OR locale = ''"))
     db.session.commit()
 
@@ -78,11 +80,12 @@ def build_dashboard_verified_insights(yoy_brief: dict) -> list[dict]:
     )
 
 
-def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None) -> str:
+def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None, organization_id: str | None = None) -> str:
     serialized = json.dumps(
         {
             "year": year,
             "previous_year": previous_year,
+            **({"organization_id": organization_id} if organization_id is not None else {}),
             "brief_type": brief_type,
             "insight_packets": insight_packets,
             "locale": normalize_locale(locale),
@@ -185,6 +188,7 @@ def load_or_create_executive_brief(
     )
     data_signature = calculate_data_signature(
         year=latest_year,
+        organization_id=organization_id,
         previous_year=yoy_brief.get("previous_year"),
         brief_type=brief_type,
         insight_packets=insight_packets,
@@ -294,6 +298,7 @@ def load_or_create_executive_brief(
     record.why_it_matters = sections["why_it_matters"]
     record.suggested_next_exploration = json.dumps(sections["suggested_next_exploration"])
     record.insight_packets_json = json.dumps(insight_packets, sort_keys=True)
+    record.visual_recommendation_json = None
     record.model_name = model_name
     record.generation_status = generation_status
     record.validation_status = validation_status

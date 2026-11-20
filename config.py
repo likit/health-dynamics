@@ -5,6 +5,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 
 class Config:
+    SESSION_COOKIE_SAMESITE = "Lax"
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
     REAL_DATABASE_PATH = os.getenv("REAL_DATABASE_PATH", str(BASE_DIR / "health_dynamics.db"))
     SYNTHETIC_DATABASE_PATH = os.getenv(

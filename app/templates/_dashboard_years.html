@@ -4,6 +4,7 @@
     <div class="column">
       <form method="get" action="{{ request.path }}">
         <input type="hidden" name="lang" value="{{ current_locale }}">
+        {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
         {% if participation_department %}<input type="hidden" name="department" value="{{ participation_department }}">{% endif %}
         <label class="label" for="reporting-year">{{ 'ปีที่รายงาน' if current_locale == 'th' else 'Reporting year' }}</label>
         <div class="field has-addons">
@@ -17,6 +18,7 @@
     <div class="column">
       <form method="get" action="{{ request.path }}">
         <input type="hidden" name="lang" value="{{ current_locale }}">
+        {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
         <input type="hidden" name="year" value="{{ selected_year }}">
         {% if participation_department %}<input type="hidden" name="department" value="{{ participation_department }}">{% endif %}
         <label class="label" for="comparison-year">{{ 'ปีที่เปรียบเทียบ' if current_locale == 'th' else 'Comparison year' }}</label>
@@ -32,7 +34,7 @@
   </div>
   <p>{{ 'ข้อมูลประจำปี' if current_locale == 'th' else 'Annual results' }}: <strong>{{ selected_year }}</strong>{% if comparison_year %} · {{ 'เปรียบเทียบกับ' if current_locale == 'th' else 'Compared with' }} <strong>{{ comparison_year }}</strong>{% endif %}</p>
   {% if totals is defined and totals.persons == 0 %}<p class="mt-2">{{ 'ยังไม่มีข้อมูลในปีที่เลือก กรุณาเลือกปีอื่นเพื่อดูข้อมูล' if current_locale == 'th' else 'No data is available for this year yet. Select another year to view its results.' }}</p>{% endif %}
-  <p class="is-size-7 has-text-grey">{{ 'รูปแบบสุขภาพระยะยาวใช้ข้อมูลถึงปีที่รายงานเท่านั้น' if current_locale == 'th' else 'Longitudinal archetypes use observations through the reporting year only.' }}</p>
+  <p class="is-size-7 has-text-grey">{{ 'รูปแบบการเปลี่ยนแปลงใช้ข้อมูลถึงปีที่รายงานเท่านั้น' if current_locale == 'th' else ('Patterns of Change use observations through the reporting year only.' if request.endpoint == 'main.dashboard' or (request.endpoint == 'main.dashboard_section' and not evidence_only) else 'Longitudinal archetypes use observations through the reporting year only.') }}</p>
   {% if selected_year == 2026 %}<p class="has-text-warning-dark mt-2">{{ 'ข้อมูลปี 2026 เป็นข้อมูลบางส่วน ถึงวันที่ 1 ตุลาคม และยังไม่ครอบคลุมทุกหน่วยงาน' if current_locale == 'th' else 'The 2026 extract ends on October 1 and does not yet cover all organizations.' }}</p>{% endif %}
 </section>
 {% endif %}

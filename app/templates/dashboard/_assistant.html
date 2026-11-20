@@ -1,0 +1,41 @@
+<section class="mb-5">
+  <div class="card ai-summary-card ask-ai-card">
+    <div class="card-content">
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.ask_ai.kicker }}</p>
+      <h2 class="title is-3 mb-2">{{ dashboard_copy.ask_ai.title }}</h2>
+      <p class="table-caption mb-4">{{ dashboard_copy.ask_ai.description }}</p>
+      <div class="buttons mb-4">
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.changed }}">{{ dashboard_copy.ask_ai.questions.changed }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.departments }}">{{ dashboard_copy.ask_ai.questions.departments }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.risks }}">{{ dashboard_copy.ask_ai.questions.risks }}</button>
+        <button class="button is-light placeholder-question" type="button" data-placeholder-question="{{ dashboard_copy.ask_ai.questions.next }}">{{ dashboard_copy.ask_ai.questions.next }}</button>
+      </div>
+      <div class="field">
+        <label class="label" for="ask-ai-question">{{ dashboard_copy.ask_ai.question_label }}</label>
+        <div class="control">
+          <textarea
+            id="ask-ai-question"
+            class="textarea"
+            placeholder="{{ dashboard_copy.ask_ai.placeholder }}"
+          ></textarea>
+        </div>
+      </div>
+      <div class="buttons mb-3">
+        <button id="ask-ai-button" class="button is-link">{{ dashboard_copy.ask_ai.button }}</button>
+      </div>
+      <div id="ask-ai-status" class="has-text-grey mb-3"></div>
+      <div id="ask-ai-error" class="notification is-danger is-light is-hidden"></div>
+      <div id="ask-ai-output" class="content ai-summary-output box has-background-light is-hidden"></div>
+      <p class="ai-summary-disclaimer mt-3 mb-0">
+        {{ dashboard_copy.ask_ai.disclaimer }}
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="mb-5">
+  <div class="box section-card has-text-centered">
+    <p class="table-caption mb-3">{{ dashboard_copy.supporting_evidence.description }}</p>
+    <a class="button is-link is-light" href="{{ url_for('main.dashboard_evidence', lang=current_locale, year=selected_year, previous_year=comparison_year, department=participation_department, organization_id=selected_organization_id) }}">{{ dashboard_copy.supporting_evidence.open }}</a>
+  </div>
+</section>

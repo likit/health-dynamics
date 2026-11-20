@@ -34,6 +34,9 @@ def create_app(config_object: str = "config.Config") -> Flask:
     from app.views import main_bp
 
     app.register_blueprint(main_bp)
+    from app.admin import register_admin
+
+    register_admin(app)
     register_commands(app)
     register_locale_hooks(app)
 
@@ -86,5 +89,7 @@ def register_commands(app: Flask) -> None:
 
     @app.cli.command("init-db")
     def init_db_command() -> None:
-        db.create_all()
+        from etl.organization_schema import upgrade_organization_schema
+
+        upgrade_organization_schema()
         click.echo("Initialized the database.")

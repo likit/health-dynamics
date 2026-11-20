@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from app import create_app, db
-from app.models import DimOrganization, DimPerson, FactCheckupMeasurement, FactPersonCheckupSnapshot
+from app.models import DimCampus, OrganizationCampusMapping, DimOrganization, DimPerson, FactCheckupMeasurement, FactPersonCheckupSnapshot
 from etl.load_checkup_data import CSV_MEASURES, FIELD_ALIASES, import_csv, import_workbook, normalize_organization_name
 
 
@@ -51,7 +51,14 @@ class ImportOrganizationTest(unittest.TestCase):
             self.assertEqual(glucose.measure.measure_code, "Gluc")
             self.assertEqual(glucose.value_numeric, 95)
             self.assertEqual(FactCheckupMeasurement.query.filter_by(raw_value="5.4").first().measure.measure_code, "HBA1")
+            campus = DimCampus(name="Manually maintained campus", latitude=13.8, longitude=100.3)
+            mapping = OrganizationCampusMapping(organization=snapshots[0].organization, campus=campus)
+            db.session.add(mapping)
+            db.session.commit()
             import_csv(path)
+            db.session.expire_all()
+            self.assertEqual(OrganizationCampusMapping.query.one().campus.name, "Manually maintained campus")
+            self.assertTrue(all(snapshot.campus_key is None for snapshot in snapshots))
             self.assertEqual(DimPerson.query.count(), 1)
             self.assertEqual(FactPersonCheckupSnapshot.query.count(), 2)
             self.assertEqual(FactCheckupMeasurement.query.count(), 8)

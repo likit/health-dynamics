@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Reference data · Health Dynamics{% endblock %}
+{% block content %}
+<div class="is-flex is-justify-content-space-between is-align-items-center mb-5" style="gap:1rem;flex-wrap:wrap">
+<div><h1 class="title is-3 mb-2">Reference data</h1><p>Signed in as {{ user.username }}</p></div>
+<form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ admin_csrf() }}"><button class="button is-light">Sign out</button></form>
+</div>
+{% for message in get_flashed_messages() %}<p class="notification is-success" role="status">{{ message }}</p>{% endfor %}
+<section class="mb-6" aria-labelledby="campuses-title">
+<div class="is-flex is-justify-content-space-between mb-3"><h2 id="campuses-title" class="title is-4">Campuses</h2><a class="button is-primary" href="{{ url_for('admin.campus_edit') }}">Add campus</a></div>
+<div class="table-container"><table class="table is-fullwidth"><thead><tr><th>Name</th><th>Latitude</th><th>Longitude</th><th>Action</th></tr></thead><tbody>
+{% for campus in campuses %}<tr><td>{{ campus.name }}</td><td>{{ campus.latitude if campus.latitude is not none else 'Unknown' }}</td><td>{{ campus.longitude if campus.longitude is not none else 'Unknown' }}</td><td><a href="{{ url_for('admin.campus_edit', key=campus.campus_key) }}">Edit <span class="is-sr-only">{{ campus.name }}</span></a></td></tr>{% else %}<tr><td colspan="4">No campuses yet. Add a campus to get started.</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+<section class="mb-6" aria-labelledby="mappings-title">
+<h2 class="title is-4" id="mappings-title">Organization campus mappings</h2>
+<p class="mb-4">Map the campuses where an organization operates. Multiple campuses are supported. These mappings do not assign campuses to individual checkups and are preserved during CSV imports.</p>
+{% if campuses and organizations %}
+<form method="post" action="{{ url_for('admin.add_mapping') }}" class="box">
+<input type="hidden" name="csrf_token" value="{{ admin_csrf() }}">
+<div class="field"><label class="label" for="organization">Organization</label><input class="input" id="organization" name="organization" list="organization-options" placeholder="Search and select an organization" autocomplete="off" required><datalist id="organization-options">{% for org in organizations %}<option value="{{ org.name }} ({{ org.organization_code }})">{% endfor %}</datalist></div>
+<div class="field"><label class="label" for="campus_key">Campus</label><div class="select is-fullwidth"><select id="campus_key" name="campus_key" required><option value="">Choose a campus</option>{% for campus in campuses %}<option value="{{ campus.campus_key }}">{{ campus.name }}</option>{% endfor %}</select></div></div>
+<button class="button is-primary">Add mapping</button>
+</form>
+{% endif %}
+<div class="table-container"><table class="table is-fullwidth"><thead><tr><th>Organization</th><th>Campus</th><th>Action</th></tr></thead><tbody>
+{% for mapping in mappings %}<tr><td>{{ mapping.organization.name }}</td><td>{{ mapping.campus.name }}</td><td><form method="post" action="{{ url_for('admin.remove_mapping', key=mapping.mapping_key) }}" onsubmit="return confirm('Remove this organization campus mapping?')"><input type="hidden" name="csrf_token" value="{{ admin_csrf() }}"><button class="button is-small is-danger is-light">Remove</button></form></td></tr>{% else %}<tr><td colspan="3">No mappings yet.</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+<details><summary class="title is-5">Recent changes (latest 50)</summary><div class="table-container"><table class="table is-fullwidth is-size-7"><thead><tr><th>Time (UTC)</th><th>Admin</th><th>Record</th><th>Before</th><th>After</th></tr></thead><tbody>{% for audit in audits %}<tr><td>{{ audit.changed_at }}</td><td>{{ audit.username }}</td><td>{{ audit.entity }} #{{ audit.record_key }}</td><td>{{ audit.before_json or '—' }}</td><td>{{ audit.after_json or '—' }}</td></tr>{% else %}<tr><td colspan="5">No changes recorded.</td></tr>{% endfor %}</tbody></table></div></details>
+{% endblock %}

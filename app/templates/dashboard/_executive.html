@@ -1,0 +1,87 @@
+<section class="mb-5">
+  <div class="card brief-card executive-hero">
+    <div class="card-content">
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2"><span class="section-index">01</span> {{ dashboard_copy.brief.section_kicker }}</p>
+      <h1 class="title is-2 mb-3">{{ dashboard_copy.brief.section_title }}</h1>
+
+      {% if persisted_executive_brief.available %}
+      <div class="box section-card">
+        <div class="content">
+          {% if persisted_executive_brief.headline and persisted_executive_brief.headline != 'ภาวะสุขภาพหลักของกำลังคนในองค์กร' %}
+          {% if dashboard_copy.brief.headline %}<p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.brief.headline }}</p>{% endif %}
+          <p class="executive-assessment mb-3" style="white-space: pre-line;">{{ persisted_executive_brief.headline }}</p>
+          {% endif %}
+          <p class="table-caption mb-4">{{ dashboard_copy.brief.saved_prefix.format(year=yoy_brief.latest_year) }}</p>
+
+
+          {% if dashboard_copy.brief.executive_summary %}<h3 class="title is-5 mb-1">{{ dashboard_copy.brief.executive_summary }}</h3>{% endif %}
+          <p style="white-space: pre-line;">{{ persisted_executive_brief.executive_summary }}</p>
+          <p class="mt-3" style="white-space: pre-line;">{{ persisted_executive_brief.why_it_matters }}</p>
+
+
+
+          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.recommended_next_exploration }}</h3>
+        </div>
+
+        <div class="buttons">
+          {% for action in persisted_executive_brief.exploration_actions %}
+          <a
+            class="button is-light"
+            href="{{ url_for('main.dashboard_explore', year=action.year, previous_year=comparison_year, metric=action.metric, dimension=action.dimension, pattern=action.pattern, lang=current_locale, organization_id=selected_organization_id) }}"
+          >{{ action.label }}</a>
+          {% endfor %}
+          {% if not persisted_executive_brief.exploration_actions %}
+            {% for item in persisted_executive_brief.suggested_next_exploration %}
+            <span class="tag is-light is-medium">{{ item }}</span>
+            {% endfor %}
+          {% endif %}
+          <form method="post" action="{{ section_url }}" hx-post="{{ section_url }}" hx-target="#dashboard-executive" hx-swap="outerHTML" hx-disabled-elt="find button" hx-request='{"timeout":120000}'>
+            <button id="regenerate-executive-brief-button" class="button is-primary is-light" type="submit">{{ dashboard_copy.brief.regenerate }}</button>
+          </form>
+        </div>
+
+        <details class="brief-provenance mt-4">
+        <summary class="is-size-7">{{ 'รายละเอียดการสร้างสรุป' if current_locale == 'th' else 'Brief provenance' }}</summary>
+        <p class="table-caption mt-3 mb-0">
+          {{ dashboard_copy.brief.generated_via.format(model=persisted_executive_brief.model_name or "deterministic fallback") }}
+          {{ dashboard_copy.brief.status }}: {{ persisted_executive_brief.generation_status }} / {{ persisted_executive_brief.validation_status }}.
+          {% if persisted_executive_brief.diagnostic_message %}
+          {{ persisted_executive_brief.diagnostic_message }}
+          {% endif %}
+        </p>
+        </details>
+      </div>
+      {% else %}
+      <div class="notification empty-trajectory-note mb-0">
+        {{ dashboard_copy.brief.no_data }}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{% if persisted_executive_brief.available %}
+<div id="dashboard-cohort" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
+          <div class="brief-stats mb-4">
+            <div class="brief-stat" data-signal="01">
+              <span class="brief-stat-value">{{ yoy_brief.population_summary.matched_person_count }}</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.matched_people }}</span>
+            </div>
+            <div class="brief-stat" data-signal="02">
+              <span class="brief-stat-value">{{ yoy_brief.population_summary.latest_person_count }}</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.latest_person_count }}</span>
+            </div>
+            <div class="brief-stat" data-signal="03">
+              <span class="brief-stat-value">{{ yoy_brief.population_summary.previous_person_count }}</span>
+              <span class="brief-stat-label">{{ dashboard_copy.brief.previous_person_count }}</span>
+            </div>
+          </div>
+
+</div>
+<div id="dashboard-brief-visual" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
+{% include "_visual_insight_card.html" %}
+</div>
+{% else %}
+<div id="dashboard-cohort" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}><p class="has-text-grey">{{ dashboard_copy.brief.no_data }}</p></div>
+<div id="dashboard-brief-visual" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}></div>
+{% endif %}

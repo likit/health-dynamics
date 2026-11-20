@@ -1,0 +1,49 @@
+<section class="demographic-brief mb-5" aria-labelledby="demographic-title">
+  <div class="demographic-heading">
+    <div>
+      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ 'ภาพรวมบุคลากร' if current_locale == 'th' else 'WORKFORCE PROFILE' }}</p>
+      <h2 id="demographic-title" class="title is-4 mb-1">{{ section_title }}</h2>
+      <p class="table-caption mb-0">{{ selected_year }}</p>
+    </div>
+    <div class="demographic-median">
+      <span>{{ 'อายุมัธยฐาน' if current_locale == 'th' else 'MEDIAN AGE' }}</span>
+      <strong>{{ demographics.median_age if demographics.median_age is not none else '—' }}</strong>
+      <small>{{ 'ปี' if current_locale == 'th' else 'years' }}</small>
+    </div>
+  </div>
+  {% if demographics.total %}
+  <div class="demographic-breakdowns">
+    <div class="demographic-age" aria-label="{{ 'การกระจายช่วงอายุ' if current_locale == 'th' else 'Age distribution' }}">
+      <h3>{{ 'ช่วงอายุ' if current_locale == 'th' else 'Age bands' }}</h3>
+      {% for row in demographics.age_rows %}
+      <div class="demographic-age-row">
+        <span class="demographic-age-label">{{ row.label }}</span>
+        <span class="demographic-age-track" role="img" aria-label="{{ '%.1f'|format(row.share * 100) }}%"><span style="width: {{ '%.1f'|format(row.share * 100) }}%"></span></span>
+        <strong class="demographic-age-count">{{ row.count if row.count is not none else ('<' ~ demographics.minimum_cell_size if current_locale != 'th' else 'น้อยกว่า ' ~ demographics.minimum_cell_size) }}</strong>
+        <span class="demographic-age-share">{{ '%.1f%%'|format(row.share * 100) }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="demographic-gender" aria-label="{{ 'สัดส่วนรหัสเพศ' if current_locale == 'th' else 'Gender code distribution' }}">
+      <h3>{{ 'เพศตามข้อมูลต้นทาง' if current_locale == 'th' else 'Gender in source data' }}</h3>
+      <div class="demographic-gender-stack" role="img" aria-label="{% for row in demographics.gender_rows %}{{ row.label }} {{ '%.1f'|format(row.share * 100) }}%{% if not loop.last %}, {% endif %}{% endfor %}">
+        {% for row in demographics.gender_rows %}
+        <span class="{% if row.label in ('Male', 'ชาย') %}is-male{% elif row.label in ('Female', 'หญิง') %}is-female{% else %}is-other{% endif %}" style="width: {{ '%.1f'|format(row.share * 100) }}%"></span>
+        {% endfor %}
+      </div>
+      {% for row in demographics.gender_rows %}
+      <div class="demographic-gender-row">
+        <span class="demographic-gender-swatch {% if row.label in ('Male', 'ชาย') %}is-male{% elif row.label in ('Female', 'หญิง') %}is-female{% else %}is-other{% endif %}" aria-hidden="true"></span>
+        <span class="demographic-age-label">{{ row.label }}</span>
+        <strong class="demographic-age-count">{{ row.count if row.count is not none else ('<' ~ demographics.minimum_cell_size if current_locale != 'th' else 'น้อยกว่า ' ~ demographics.minimum_cell_size) }}</strong>
+        <span class="demographic-age-share">{{ '%.1f%%'|format(row.share * 100) }}</span>
+      </div>
+      {% endfor %}
+      <p class="demographic-note">{{ 'แปลรหัสเพศตามคำอธิบายข้อมูลต้นทาง' if current_locale == 'th' else 'Gender labels follow the supplied source mapping.' }}{% if demographics.gender_rows|selectattr('count', 'none')|list %} {{ '· มีการซ่อนกลุ่มที่มีจำนวนน้อย' if current_locale == 'th' else '· Small groups are suppressed.' }}{% endif %}</p>
+    </div>
+  </div>
+  <p class="is-size-7 has-text-grey mt-3 mb-0">{{ demographics.total }} {{ 'คนในกลุ่มข้อมูล' if current_locale == 'th' else 'people in cohort' }} · {{ demographics.age_count }} {{ 'คนมีข้อมูลอายุ' if current_locale == 'th' else 'with recorded age' }} · {{ 'สัดส่วนคิดจากกลุ่มข้อมูลทั้งหมด' if current_locale == 'th' else 'Percentages use the full cohort as denominator.' }}</p>
+  {% else %}
+  <p class="table-caption mb-0">{{ 'ไม่มีข้อมูลบุคลากรในปีที่เลือก' if current_locale == 'th' else 'No workforce records are available for this year.' }}</p>
+  {% endif %}
+</section>

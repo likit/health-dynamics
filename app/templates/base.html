@@ -71,7 +71,7 @@
     </style>
     {% block extra_head %}{% endblock %}
   </head>
-  <body>
+  <body class="{% block body_class %}{% endblock %}">
     <div class="app-shell">
       <div class="container is-fluid">
         <nav class="navbar is-transparent mb-4" aria-label="main navigation">
@@ -83,11 +83,12 @@
           <div class="navbar-menu is-active">
             <div class="navbar-end">
               <a class="navbar-item" href="{{ url_for('main.home', lang=current_locale) }}">{{ base_copy.nav_home }}</a>
-              <a class="navbar-item" href="{{ url_for('main.dashboard', lang=current_locale) }}">{{ base_copy.nav_dashboard }}</a>
-              <a class="navbar-item" href="{{ url_for('main.forecast', lang=current_locale) }}">{{ base_copy.nav_forecast }}</a>
-              <a class="navbar-item" href="{{ url_for('main.data_quality', lang=current_locale) }}">{{ base_copy.nav_data_quality }}</a>
-              <a class="navbar-item" href="{{ url_for('main.executive_summary', lang=current_locale) }}">{{ base_copy.nav_executive_summary }}</a>
-              <a class="navbar-item" href="{{ url_for('main.persons', lang=current_locale) }}">{{ base_copy.nav_persons }}</a>
+              <a class="navbar-item" href="{{ url_for('main.dashboard', lang=current_locale, organization_id=selected_organization_id) }}">{{ base_copy.nav_dashboard }}</a>
+              <a class="navbar-item" href="{{ url_for('main.forecast', lang=current_locale, organization_id=selected_organization_id) }}">{{ base_copy.nav_forecast }}</a>
+              <a class="navbar-item" href="{{ url_for('main.data_quality', lang=current_locale, organization_id=selected_organization_id) }}">{{ base_copy.nav_data_quality }}</a>
+              <a class="navbar-item" href="{{ url_for('main.executive_summary', lang=current_locale, organization_id=selected_organization_id) }}">{{ base_copy.nav_executive_summary }}</a>
+              <a class="navbar-item" href="{{ url_for('main.persons', lang=current_locale, organization_id=selected_organization_id) }}">{{ base_copy.nav_persons }}</a>
+              <a class="navbar-item" href="{{ url_for('admin.index') }}">Admin</a>
               <div class="navbar-item">
                 <div class="buttons are-small">
                   <a
@@ -105,6 +106,7 @@
         </nav>
 
         <main class="app-panel p-5">
+          {% block organization_scope %}{% include "_organization_scope.html" %}{% endblock %}
           {% block content %}{% endblock %}
         </main>
         {% if config.DEBUG and debug_template_name %}

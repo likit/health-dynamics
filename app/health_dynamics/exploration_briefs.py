@@ -60,6 +60,7 @@ def generate_exploration_insight_packet(exploration: dict) -> dict | None:
 
     return {
         "metric": exploration["metric"],
+        **({"organization_key": exploration["organization_key"]} if exploration.get("organization_key") is not None else {}),
         "metric_label": exploration["metric_label"],
         "dimension": exploration["dimension"],
         "dimension_label": exploration["dimension_label"],

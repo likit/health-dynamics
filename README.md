@@ -30,6 +30,39 @@ health-dynamics/
 
 ### Dashboard reporting years
 
+The dashboard uses a lightweight HTML shell with modular HTMX sections in
+`app/templates/dashboard/`. The shell renders organization/year controls and
+skeleton placeholders without analytics scans or LLM calls. The executive brief
+and health profile load independently; archetypes and supporting-evidence
+sections load when scrolled into view. Each endpoint computes only its own
+analysis. A failed section shows a scoped Retry control while other sections
+remain usable. Summary regeneration replaces only the summary module, and its
+supporting charts load afterward. Chart and table initialization runs after HTMX
+swaps. Placeholders honor reduced-motion preferences.
+
+Searching on the home page and selecting an organization opens its dashboard
+using `organization_id`. The scope includes descendants and uses the affiliation
+stored on each checkup, rather than the person's current department name.
+Metrics, year comparisons, participation, health cards, executive summaries,
+supporting charts, and exploration results retain this scope. Summary caches are
+separated by organization. The scope banner lets users change the organization or
+return to all organizations. Stored university-wide forecasts and data-quality
+checks are not shown as organization-specific results.
+
+The executive summary automatically loads an AI-recommended supporting chart
+directly beneath its explanation. Recommendations are restricted to the verified
+metrics and findings in that saved summary, using the same selected year pair and
+matched participants. Presentations include matched abnormal-share comparisons
+and bars explaining persistence, deterioration, and improvement. Pattern bars
+may overlap and are labelled accordingly. The LLM receives the summary and only
+eligible aggregate candidates, then returns a candidate identifier; the platform
+supplies all values, labels, criteria, and explanations. Small groups and charts
+whose figures disagree with the summary evidence are excluded. The recommendation
+is saved with the executive brief and reused; regenerating the summary resets it.
+If recommendation fails, a labelled rule-based chart supports the same summary.
+Users can switch between its supporting views without another LLM call. The
+separate **Health at a glance** card remains available for annual distributions.
+
 Use **Reporting year → View year** to select annual results; this resets the
 comparison to the nearest earlier available year. Use **Comparison year → Compare**
 to choose another earlier year. The selection is preserved in evidence,
@@ -310,3 +343,33 @@ python analytics/llm_client.py
 The test command loads environment variables from `.env`, selects Typhoon when its key is available (otherwise the local model), and asks it to summarize the health dashboard in one paragraph.
 
 The ETL and analytics layers are now implemented as local rebuild scripts for the SQLite app database and derived analytics tables. The future interpretation architecture above still describes the intended long-term governance model, but the current codebase already uses those scripts for reproducible data loading and derived-table generation.
+
+### Reference data administration
+
+Visit `/admin/` (or **Admin** in the navigation) to maintain campus names and
+WGS84 coordinates, and map organizations to one or more campuses. Organization
+selection uses a native searchable suggestion field and must match an existing
+record. Campus coordinates may be left empty until confirmed.
+
+Initialize the additive tables, then create an administrator:
+
+```sh
+.venv/bin/python -m flask --app app:create_app init-db
+.venv/bin/python -m flask --app app:create_app create-admin your-username
+```
+
+The command prompts for a password (at least 12 characters) and stores its hash.
+Set a private, random `SECRET_KEY` in your environment or `.env` before signing
+in; admin routes refuse to operate with the development default. Keep that key
+stable across restarts. Use HTTPS when hosting the app beyond your computer.
+
+Organization campus mappings are maintained in `organization_campus_mapping`,
+separately from imported health records. CSV reimports preserve them. A mapping
+means an organization operates at a campus; it does **not** infer an employee's
+campus or update checkup facts. Multiple campuses per organization are supported.
+Health measurements and organization source names are not editable here.
+
+Every campus creation/edit and mapping addition/removal writes the administrator,
+UTC timestamp, and before/after values to `reference_data_audit`. The admin page
+shows the latest 50 changes. All changes require sign-in and CSRF-protected POST
+requests. Campus deletion is intentionally unavailable to preserve references.

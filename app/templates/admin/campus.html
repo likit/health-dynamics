@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Campus · Health Dynamics{% endblock %}
+{% block content %}
+<div style="max-width:36rem">
+<h1 class="title is-3">{{ 'Edit campus' if campus.campus_key else 'Add campus' }}</h1>
+{% if error %}<p class="notification is-danger" role="alert">{{ error }}</p>{% endif %}
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ admin_csrf() }}">
+<div class="field"><label class="label" for="name">Campus name</label><input class="input" id="name" name="name" maxlength="255" value="{{ values.name or '' }}" required></div>
+<p class="help mb-4" id="coordinate-help">WGS84 decimal degrees. Enter both coordinates, or leave both empty until confirmed.</p>
+{% for field, label, minimum, maximum in [('latitude','Latitude',-90,90), ('longitude','Longitude',-180,180)] %}
+<div class="field"><label class="label" for="{{ field }}">{{ label }}</label><input class="input" id="{{ field }}" name="{{ field }}" type="number" step="any" min="{{ minimum }}" max="{{ maximum }}" aria-describedby="coordinate-help" value="{{ values[field] if values[field] is not none else '' }}"></div>
+{% endfor %}
+<div class="buttons mt-5"><button class="button is-primary">Save campus</button><a class="button is-light" href="{{ url_for('admin.index') }}">Cancel</a></div>
+</form>
+</div>
+{% endblock %}

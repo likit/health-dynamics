@@ -1,0 +1,133 @@
+<section class="mb-5">
+  <div class="level mb-3">
+    <div class="level-left">
+      <div>
+        <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Supporting Evidence</p>
+        <h2 class="title is-3 mb-1">Supporting Evidence</h2>
+        <p class="table-caption mb-0">Use these supporting indicators to validate the executive brief and understand current population burden.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="columns is-multiline is-variable is-4 mb-5">
+    <div class="column is-6-tablet is-4-desktop">
+      <div class="box risk-card">
+        <p class="heading has-text-grey">Total Persons</p>
+        <p class="risk-value mt-3">{{ totals.persons }}</p>
+      </div>
+    </div>
+    <div class="column is-6-tablet is-4-desktop">
+      <div class="box risk-card">
+        <p class="heading has-text-grey">Checkup Snapshots</p>
+        <p class="risk-value mt-3">{{ totals.snapshots }}</p>
+      </div>
+    </div>
+    <div class="column is-6-tablet is-4-desktop">
+      <div class="box risk-card">
+        <p class="heading has-text-grey">Lab Measurements</p>
+        <p class="risk-value mt-3">{{ totals.measurements }}</p>
+      </div>
+    </div>
+    {% if totals.trajectories is not none %}
+    <div class="column is-6-tablet is-4-desktop">
+      <div class="box risk-card">
+        <p class="heading has-text-grey">Trajectory Records</p>
+        <p class="risk-value mt-3">{{ totals.trajectories }}</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="columns is-multiline is-variable is-4">
+    <div class="column is-12">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Key Risk Signals</h3>
+        <p class="table-caption mb-0">Percentages are based on the latest available person-level marker values.</p>
+        <div class="columns is-multiline is-variable is-4 mt-2">
+          {% for signal in key_risk_signals %}
+          <div class="column is-6-tablet is-4-desktop is-one-fifth-widescreen">
+            <div class="box risk-card">
+              <p class="heading has-text-grey">{{ signal.label }}</p>
+              <p class="risk-value mt-3">{{ "%.1f"|format(signal.percentage) }}%</p>
+              <p class="has-text-grey mb-0 mt-2">{{ signal.numerator }} people</p>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-6-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">NCD Risk Burden</h3>
+        <p class="table-caption mb-4">Population grouped by the number of abnormal markers across BMI, glucose, LDL, triglyceride, and HDL.</p>
+        <div class="table-container">
+          <table id="burden-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Abnormal Marker Group</th>
+                <th class="has-text-right">Persons</th>
+                <th class="has-text-right">Population %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in ncd_risk_burden %}
+              <tr>
+                <td>{{ row.group }}</td>
+                <td class="has-text-right">{{ row.count }}</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.percentage) }}%</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-6-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Privacy Note</h3>
+        <p class="table-caption mb-0">Person names and department labels are intentionally excluded from this population dashboard. Use CMS codes as the operational identifier until a department-ready dataset is available.</p>
+      </div>
+    </div>
+
+    <div class="column is-12">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">High-Risk Person List</h3>
+        <p class="table-caption mb-4">Top 20 CMS codes ranked by abnormal marker count from the latest BMI, glucose, LDL, triglyceride, and HDL values.</p>
+        <div class="table-container">
+          <table id="high-risk-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>CMS Code</th>
+                <th class="has-text-right">Age</th>
+                <th class="has-text-right">BMI</th>
+                <th class="has-text-right">Glucose</th>
+                <th class="has-text-right">LDL</th>
+                <th class="has-text-right">TG</th>
+                <th class="has-text-right">HDL</th>
+                <th class="has-text-right">Abnormal Markers</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in high_risk_persons %}
+              <tr>
+                <td>
+                  <a class="table-link" href="{{ url_for('main.person_detail', person_id=row.person.person_key, year=selected_year, organization_id=selected_organization_id) }}">{{ row.person.cms_code }}</a>
+                </td>
+                <td class="has-text-right">{{ row.age if row.age is not none else "-" }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.bmi) if row.bmi is not none else "-" }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.glucose) if row.glucose is not none else "-" }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.ldl) if row.ldl is not none else "-" }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.tg) if row.tg is not none else "-" }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.hdl) if row.hdl is not none else "-" }}</td>
+                <td class="has-text-right">{{ row.abnormal_marker_count }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

@@ -105,7 +105,7 @@ class InsightRulesTestCase(unittest.TestCase):
             trajectory_measure_summary=self.trajectory_rows,
         )
         is_valid, issues = validate_generated_summary(
-            "หัวข้อ: ประเด็นสุขภาพประชากรที่ควรติดตามอย่างต่อเนื่อง\n"
+            "หัวข้อ: ประเด็นสุขภาพบุคลากรที่ควรติดตามอย่างต่อเนื่อง\n"
             "สรุปผู้บริหาร: ผลตรวจสุขภาพแสดงประเด็นที่ควรเฝ้าระวังและติดตามเพิ่มเติม",
             packets,
             locale="th",

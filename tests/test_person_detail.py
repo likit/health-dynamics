@@ -68,7 +68,7 @@ class PersonDetailPrivacyTestCase(unittest.TestCase):
         self.assertIn("ข้อมูลสุขภาพรายบุคคล", html)
         self.assertIn("ข้อกังวลด้านสุขภาพ 3 อันดับแรก", html)
         self.assertIn("ข้อกังวลด้านสุขภาพจากข้อมูลระยะยาว", html)
-        self.assertIn("ข้อมูลประชากร", html)
+        self.assertIn("ข้อมูลบุคลากร", html)
         self.assertIn("ผลตรวจทางห้องปฏิบัติการ", html)
         self.assertNotIn("Longitudinal Health Concerns", html)
 

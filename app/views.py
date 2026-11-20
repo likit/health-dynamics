@@ -1,11 +1,12 @@
 from collections import Counter, defaultdict
 from datetime import datetime, UTC
 from zoneinfo import ZoneInfo
+import json
 import re
 
 from sqlalchemy import desc, func, or_
 
-from flask import Blueprint, abort, current_app, has_request_context, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, has_request_context, jsonify, redirect, render_template, request, url_for
 
 from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
@@ -28,6 +29,8 @@ from analytics.participation import build_participation_analysis
 from analytics.participation import build_participation_api_response
 from analytics.participation import PARTICIPATION_MEASURES
 from analytics.health_profile import PROFILE_INDICATORS, build_health_profile
+from analytics.organization_scope import snapshot_scope, measurement_scope, trajectory_scope, visit_organization_labels
+from analytics.visual_insights import build_summary_visual_candidates, select_visual_insight
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
@@ -37,6 +40,7 @@ from app.models import (
     DimMeasure,
     DimPerson,
     DimOrganization,
+    ExecutiveBrief,
     FactCheckupMeasurement,
     FactDataQuality,
     FactHealthArchetype,
@@ -48,12 +52,43 @@ from app.models import (
 main_bp = Blueprint("main", __name__)
 
 
+def selected_organization():
+    raw = request.args.get("organization_id")
+    if raw is None:
+        return None
+    try:
+        key = int(raw)
+    except ValueError:
+        abort(400, description="Invalid organization identifier.")
+    organization = db.session.get(DimOrganization, key)
+    if organization is None:
+        abort(404, description="Organization not found.")
+    return organization
+
+
+def selected_organization_key():
+    organization = selected_organization() if has_request_context() else None
+    return organization.organization_key if organization else None
+
+
+def executive_organization_id():
+    key = selected_organization_key()
+    return str(key) if key is not None else None
+
+
+@main_bp.context_processor
+def organization_template_context():
+    organization = selected_organization()
+    return dict(selected_organization=organization,
+                selected_organization_id=organization.organization_key if organization else None)
+
+
 def current_reporting_year():
     return datetime.now(ZoneInfo("Asia/Bangkok")).year
 
 
 def dashboard_year_scope():
-    years = load_available_years()
+    years = load_available_years(organization_key=selected_organization_key())
     current_year = current_reporting_year()
     raw_year = request.args.get("year")
     raw_previous = request.args.get("previous_year")
@@ -70,11 +105,11 @@ def dashboard_year_scope():
     return sorted(set(years) | {current_year}), year, previous
 
 
-def generate_yoy_brief(*, locale="en"):
+def generate_yoy_brief(*, locale="en", include_participation=True):
     if not has_request_context():
-        return generate_year_brief(locale=locale)
+        return generate_year_brief(locale=locale, include_participation=include_participation)
     _, year, previous = dashboard_year_scope()
-    return generate_year_brief(locale=locale, year=year, previous_year=previous)
+    return generate_year_brief(locale=locale, year=year, previous_year=previous, organization_key=selected_organization_key(), include_participation=include_participation)
 
 
 def health_profile_context():
@@ -83,6 +118,7 @@ def health_profile_context():
         abort(400, description="Choose a supported health indicator.")
     _, year, _ = dashboard_year_scope()
     return build_health_profile(year=year, indicator=indicator, locale=get_current_locale(),
+        organization_key=selected_organization_key(),
         minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
 
 
@@ -91,6 +127,53 @@ def dashboard_health_profile():
     _, year, previous = dashboard_year_scope()
     return render_template("_health_profile_card.html", health_profile=health_profile_context(),
         selected_year=year, comparison_year=previous)
+
+
+@main_bp.route("/dashboard/visual-insight", methods=["GET", "POST"])
+def dashboard_visual_insight():
+    locale = get_current_locale()
+    _, year, previous = dashboard_year_scope()
+    yoy_brief = generate_yoy_brief(locale=locale, include_participation=False)
+    summary = load_or_create_executive_brief(yoy_brief=yoy_brief, organization_id=executive_organization_id(),
+        base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+        model=current_app.config.get("LOCAL_LLM_MODEL"),
+        api_key=current_app.config.get("LOCAL_LLM_API_KEY"), locale=locale)
+    candidates = build_summary_visual_candidates(summary=summary, year=year, previous_year=previous, locale=locale,
+        organization_key=selected_organization_key(),
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
+    if request.method == "POST":
+        record = ExecutiveBrief.query.filter_by(data_signature=summary.get("data_signature"),
+            locale=locale, organization_id=executive_organization_id(), brief_type="executive_dashboard").first() if summary.get("data_signature") else None
+        cached = None
+        if record and record.visual_recommendation_json:
+            try:
+                cached = json.loads(record.visual_recommendation_json)
+            except (ValueError, TypeError):
+                pass
+        selected = next((item for item in candidates if isinstance(cached, dict)
+            and cached.get("selection") in ("ai", "fallback") and item["candidate_id"] == cached.get("candidate_id")), None)
+        if selected is not None:
+            visual = dict(candidate=selected, selection=cached["selection"], model=cached.get("model"), provider=cached.get("provider"))
+        else:
+            visual = select_visual_insight(candidates, locale=locale,
+                base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+                model=current_app.config.get("LOCAL_LLM_MODEL"),
+                api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+                summary_context=dict(headline=summary.get("headline"), executive_summary=summary.get("executive_summary")))
+            if record and visual.get("candidate"):
+                record.visual_recommendation_json = json.dumps(dict(candidate_id=visual["candidate"]["candidate_id"],
+                    selection=visual["selection"], model=visual.get("model"), provider=visual.get("provider")))
+                db.session.commit()
+    else:
+        selected = next((item for item in candidates if item["candidate_id"] == request.args.get("candidate_id")), None)
+        if selected is None:
+            abort(400, description="Choose an available visual insight.")
+        visual = dict(candidate=selected, selection="manual", model=None)
+    template = "_visual_insight_card.html" if request.headers.get("HX-Request") == "true" else "visual_insight.html"
+    response = current_app.make_response(render_template(template, visual=visual, visual_candidates=candidates,
+        selected_year=year, comparison_year=previous, persisted_executive_brief=summary))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 STATUS_ORDER = ["normal", "borderline", "abnormal", "unknown"]
 RISK_MEASURE_CODES = ["Gluc", "LDL", "TG", "HDL"]
@@ -159,74 +242,138 @@ def organization_detail(organization_key):
         minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
 
 
+DASHBOARD_SECTION_TEMPLATES = {
+    "demographics": "dashboard/_demographics.html", "executive": "dashboard/_executive.html", "profile": "_health_profile_card.html",
+    "archetypes": "dashboard/_archetypes.html", "participation": "dashboard/_participation.html",
+    "indicators": "dashboard/_indicators.html", "trends": "dashboard/_trends.html",
+    "movement": "dashboard/_movement.html", "forecast": "dashboard/_forecast.html", "quality": "dashboard/_quality.html",
+}
+
+
+def dashboard_shell_context(evidence_only=False):
+    years, year, previous = dashboard_year_scope()
+    locale = get_current_locale()
+    organization_key = selected_organization_key()
+    copy = build_dashboard_copy(locale=locale)
+    titles = dict(demographics="ข้อมูลบุคลากร" if locale == "th" else "Workforce demographics",
+        executive=copy["brief"]["section_title"],
+        profile="สุขภาพในภาพเดียว" if locale == "th" else "Health at a glance",
+        archetypes="รูปแบบการเปลี่ยนแปลง" if locale == "th" else "Patterns of Change", participation=build_participation_copy(locale=locale)["section_title"],
+        indicators="ตัวชี้วัดสุขภาพ" if locale == "th" else "Health Indicators",
+        trends="แนวโน้มระหว่างปี" if locale == "th" else "Trend Charts", movement="Health Movement Analysis",
+        forecast="การคาดการณ์" if locale == "th" else "Forecast", quality=copy["data_quality"]["title"])
+    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "executive", "profile", "archetypes")
+    def section_url(key):
+        return url_for("main.dashboard_section", section_key=key, year=year, previous_year=previous,
+            organization_id=organization_key, department=request.args.get("department"), lang=locale,
+            indicator=request.args.get("indicator") if key == "profile" else None,
+            regenerate_brief=request.args.get("regenerate_brief") if key == "executive" else None)
+    return dict(available_years=years, selected_year=year, comparison_year=previous,
+        participation_department=request.args.get("department"), dashboard_copy=copy, evidence_only=evidence_only,
+        dashboard_sections=[dict(key=key, title=titles[key], url=section_url(key),
+            trigger="load" if key in ("demographics", "executive", "profile") else "revealed once") for key in keys],
+        section_titles=titles, section_urls={key: section_url(key) for key in DASHBOARD_SECTION_TEMPLATES})
+
+
 @main_bp.route("/dashboard")
 def dashboard():
-    locale = get_current_locale()
-    dashboard_context = build_dashboard_context()
-    yoy_brief = generate_yoy_brief(locale=locale)
-    participation_department = request.args.get("department", type=str)
-    participation_analysis = yoy_brief.get("participation")
-    if participation_department:
-        participation_analysis = build_participation_analysis(
-            previous_year=yoy_brief.get("previous_year") or 0,
-            current_year=yoy_brief.get("latest_year") or 0,
-            department=participation_department,
-            locale=locale,
-            minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
-        )
-    selected_participation_comparison = None
-    if participation_analysis and participation_analysis.get("measure_comparisons"):
-        selected_participation_comparison = next(
-            (comparison for comparison in participation_analysis["measure_comparisons"] if comparison["measure"] == "BMI"),
-            participation_analysis["measure_comparisons"][0],
-        )
-    persisted_executive_brief = load_or_create_executive_brief(
-        yoy_brief=yoy_brief,
-        base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
-        model=current_app.config.get("LOCAL_LLM_MODEL"),
-        api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
-        locale=locale,
-        force_regenerate=request.args.get("regenerate_brief") == "1",
-    )
-    executive_brief = build_executive_brief_summary(yoy_brief)
-    return render_template(
-        "dashboard.html",
-        health_profile=health_profile_context(),
-        yoy_brief=yoy_brief,
-        executive_brief=executive_brief,
-        persisted_executive_brief=persisted_executive_brief,
-        dashboard_copy=build_dashboard_copy(locale=locale),
-        participation_analysis=participation_analysis,
-        participation_comparison=selected_participation_comparison,
-        participation_department=participation_department,
-        evidence_only=False,
-        **dashboard_context,
-    )
+    # No analytic scans or LLM calls on the initial response.
+    return render_template("dashboard.html", **dashboard_shell_context())
 
 
 @main_bp.route("/dashboard/evidence")
 def dashboard_evidence():
-    locale = get_current_locale()
-    dashboard_context = build_dashboard_context()
-    yoy_brief = generate_yoy_brief(locale=locale)
-    participation_analysis = yoy_brief.get("participation")
-    selected_participation_comparison = None
-    if participation_analysis and participation_analysis.get("measure_comparisons"):
-        selected_participation_comparison = next(
-            (comparison for comparison in participation_analysis["measure_comparisons"] if comparison["measure"] == "BMI"),
-            participation_analysis["measure_comparisons"][0],
-        )
-    return render_template(
-        "dashboard.html",
-        yoy_brief=yoy_brief,
-        dashboard_copy=build_dashboard_copy(locale=locale),
-        participation_analysis=participation_analysis,
-        participation_comparison=selected_participation_comparison,
-        participation_department=None,
-        persisted_executive_brief={"available": False},
-        evidence_only=True,
-        **dashboard_context,
-    )
+    return render_template("dashboard.html", **dashboard_shell_context(evidence_only=True))
+
+
+@main_bp.route("/dashboard/sections/<section_key>", methods=["GET", "POST"])
+def dashboard_section(section_key):
+    if section_key not in DASHBOARD_SECTION_TEMPLATES:
+        abort(404)
+    if request.method == "POST" and section_key != "executive":
+        abort(405)
+    evidence_only = section_key in ("participation", "indicators", "trends", "movement", "forecast", "quality")
+    context = dashboard_shell_context(evidence_only=evidence_only)
+    year, previous = context["selected_year"], context["comparison_year"]
+    organization_key, locale = selected_organization_key(), get_current_locale()
+    if section_key == "executive":
+        brief = generate_yoy_brief(locale=locale, include_participation=False)
+        context.update(yoy_brief=brief, persisted_executive_brief=load_or_create_executive_brief(
+            yoy_brief=brief, organization_id=executive_organization_id(),
+            base_url=current_app.config.get("LOCAL_LLM_BASE_URL"), model=current_app.config.get("LOCAL_LLM_MODEL"),
+            api_key=current_app.config.get("LOCAL_LLM_API_KEY"), locale=locale,
+            force_regenerate=request.method == "POST" or request.args.get("regenerate_brief") == "1"))
+    elif section_key == "demographics":
+        rows = (db.session.query(FactPersonCheckupSnapshot.person_key, FactPersonCheckupSnapshot.age,
+                DimPerson.gender)
+            .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
+            .join(DimPerson, DimPerson.person_key == FactPersonCheckupSnapshot.person_key)
+            .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
+            .order_by(DimDate.checkup_date.desc(), FactPersonCheckupSnapshot.snapshot_key.desc()).all())
+        people = {}
+        for person_key, age, gender in rows:
+            people.setdefault(person_key, (age, gender))
+        ages = [age for age, _ in people.values() if age is not None and age > 0]
+        bands = (("< 30", "อายุต่ำกว่า 30 ปี", lambda age: age < 30),
+            ("30–39", "30–39 ปี", lambda age: 30 <= age < 40),
+            ("40–49", "40–49 ปี", lambda age: 40 <= age < 50),
+            ("50+", "50 ปีขึ้นไป", lambda age: age >= 50))
+        age_rows = []
+        minimum = current_app.config.get("MIN_CELL_SIZE", 5)
+        for english, thai, matches in bands:
+            count = sum(1 for age in ages if matches(age))
+            age_rows.append(dict(label=thai if locale == "th" else english,
+                count=count if count >= minimum else None,
+                share=count / len(people) if people and count >= minimum else 0))
+        missing_count = len(people) - len(ages)
+        age_rows.append(dict(label="ไม่ระบุ" if locale == "th" else "Not recorded",
+            count=missing_count if missing_count >= minimum else None,
+            share=missing_count / len(people) if people and missing_count >= minimum else 0))
+        gender_counts = Counter((gender or "").strip() or "unknown" for _, gender in people.values())
+        gender_rows = []
+        for code, count in sorted(gender_counts.items()):
+            labels = {
+                "1": "ชาย" if locale == "th" else "Male",
+                "2": "หญิง" if locale == "th" else "Female",
+                "unknown": "ไม่ระบุ" if locale == "th" else "Not recorded",
+            }
+            label = labels.get(code, ("รหัส " if locale == "th" else "Code ") + code)
+            gender_rows.append(dict(label=label, count=count if count >= minimum else None,
+                share=count / len(people) if people and count >= minimum else 0))
+        sorted_ages = sorted(ages)
+        midpoint = len(sorted_ages) // 2
+        median_age = (sorted_ages[midpoint] if len(sorted_ages) % 2 else
+            (sorted_ages[midpoint - 1] + sorted_ages[midpoint]) / 2) if sorted_ages else None
+        context["demographics"] = dict(total=len(people), age_count=len(ages),
+            median_age=round(median_age, 1) if median_age is not None else None,
+            age_rows=age_rows, gender_rows=gender_rows, year=year, minimum_cell_size=minimum)
+    elif section_key == "profile":
+        context["health_profile"] = health_profile_context()
+    elif section_key == "archetypes":
+        from analytics.yoy_brief import load_snapshot_population
+        context["archetype_summary"] = build_archetype_qa_summary(year=year,
+            participant_ids=load_snapshot_population(year, organization_key=organization_key), organization_key=organization_key)
+    elif section_key == "participation":
+        analysis = build_participation_analysis(previous_year=previous, current_year=year,
+            department=context["participation_department"], organization_key=organization_key,
+            locale=locale, minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5)) if previous else None
+        context.update(participation_analysis=analysis,
+            participation_comparison=next((row for row in analysis["measure_comparisons"] if row["measure"] == "BMI"), None) if analysis else None)
+    elif section_key == "trends":
+        context["yoy_brief"] = generate_yoy_brief(locale=locale, include_participation=False)
+    elif section_key in ("indicators", "movement"):
+        context.update(build_dashboard_context(sections={section_key}))
+    elif section_key == "forecast":
+        context["forecast_summary"] = build_forecast_qa_summary(year=year, organization_key=organization_key)
+    elif section_key == "quality":
+        context["data_quality_summary"] = build_data_quality_qa_summary(organization_key=organization_key)
+    context.update(section_key=section_key, section_title=context["section_titles"][section_key],
+        section_template=DASHBOARD_SECTION_TEMPLATES[section_key], section_url=context["section_urls"][section_key], section_loaded=True)
+    template = "dashboard/_section.html" if request.headers.get("HX-Request") == "true" else "dashboard/section_page.html"
+    response = current_app.make_response(render_template(template, **context))
+    response.headers["Cache-Control"] = "no-store"
+    response.vary.add("HX-Request")
+    return response
 
 
 @main_bp.route("/dashboard/executive-brief/regenerate", methods=["POST"])
@@ -235,6 +382,7 @@ def dashboard_regenerate_executive_brief():
     yoy_brief = generate_yoy_brief(locale=locale)
     persisted_executive_brief = load_or_create_executive_brief(
         yoy_brief=yoy_brief,
+        organization_id=executive_organization_id(),
         base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
         model=current_app.config.get("LOCAL_LLM_MODEL"),
         api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
@@ -255,6 +403,7 @@ def dashboard_explore():
     exploration = build_exploration_context(
         year=request.args.get("year", type=int),
         previous_year=request.args.get("previous_year", type=int),
+        organization_key=selected_organization_key(),
         metric=request.args.get("metric", type=str),
         dimension=request.args.get("dimension", type=str),
         pattern=request.args.get("pattern", type=str),
@@ -293,6 +442,7 @@ def dashboard_participation():
             previous_year=yoy_brief.get("previous_year") or 0,
             current_year=yoy_brief.get("latest_year") or 0,
             department=participation_department,
+            organization_key=selected_organization_key(),
             locale=locale,
             minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
         )
@@ -350,6 +500,7 @@ def api_participation():
         current_year=current_year,
         indicator=indicator,
         department=department,
+        organization_key=selected_organization_key(),
         locale=locale,
         minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
     )
@@ -546,6 +697,12 @@ def explore_query():
 def persons():
     search_query = request.args.get("q", "").strip()
     people_query = DimPerson.query
+    organization_key = selected_organization_key()
+    if organization_key is not None:
+        _, year, _ = dashboard_year_scope()
+        people_query = people_query.filter(DimPerson.person_key.in_(
+            db.session.query(FactPersonCheckupSnapshot.person_key).join(DimDate).filter(
+                DimDate.checkup_year == year, snapshot_scope(organization_key))))
 
     if search_query:
         like_pattern = f"%{search_query}%"
@@ -563,6 +720,8 @@ def persons():
 
 @main_bp.route("/forecast")
 def forecast():
+    if selected_organization_key() is not None:
+        return render_template("forecast.html", forecast_rows=[], selected_forecast=None, selected_measure_key=None)
     forecast_rows = (
         FactPopulationForecast.query.join(DimMeasure, FactPopulationForecast.measure_key == DimMeasure.measure_key)
         .join(DimDate, FactPopulationForecast.base_date_key == DimDate.date_key)
@@ -595,12 +754,17 @@ def forecast():
 
 @main_bp.route("/executive-summary")
 def executive_summary():
+    if selected_organization_key() is not None:
+        return redirect(url_for("main.dashboard", organization_id=selected_organization_key(),
+            year=request.args.get("year"), previous_year=request.args.get("previous_year"), lang=get_current_locale()))
     summary = generate_executive_summary()
     return render_template("executive_summary.html", summary=summary)
 
 
 @main_bp.route("/data-quality")
 def data_quality():
+    if selected_organization_key() is not None:
+        return render_template("data_quality.html", summary=None, missingness_rows=[], invalid_rows=[], trajectory_rows=[], forecast_rows=[])
     quality_rows = FactDataQuality.query.join(
         DimMeasure,
         FactDataQuality.measure_key == DimMeasure.measure_key,
@@ -651,10 +815,17 @@ def data_quality():
 @main_bp.route("/person/<int:person_id>")
 def person_detail(person_id: int):
     person = DimPerson.query.get_or_404(person_id)
+    organization_key = selected_organization_key()
+    through_year = request.args.get("year", type=int)
+    if organization_key is not None and not FactPersonCheckupSnapshot.query.filter(
+        FactPersonCheckupSnapshot.person_key == person_id, snapshot_scope(organization_key)).first():
+        abort(404)
 
     latest_snapshot = (
         FactPersonCheckupSnapshot.query.join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
         .filter(FactPersonCheckupSnapshot.person_key == person.person_key)
+        .filter(snapshot_scope(organization_key))
+        .filter(DimDate.checkup_year <= through_year if through_year is not None else True)
         .order_by(desc(DimDate.checkup_date), desc(FactPersonCheckupSnapshot.snapshot_key))
         .first()
     )
@@ -662,6 +833,8 @@ def person_detail(person_id: int):
     measurements = (
         FactCheckupMeasurement.query.join(DimDate, FactCheckupMeasurement.date_key == DimDate.date_key)
         .filter(FactCheckupMeasurement.person_key == person.person_key)
+        .filter(measurement_scope(organization_key))
+        .filter(DimDate.checkup_year <= through_year if through_year is not None else True)
         .order_by(
             desc(DimDate.checkup_date),
             FactCheckupMeasurement.measure_key.asc(),
@@ -675,6 +848,8 @@ def person_detail(person_id: int):
             FactHealthTrajectory.to_date_key == DimDate.date_key,
         )
         .filter(FactHealthTrajectory.person_key == person.person_key)
+        .filter(trajectory_scope(organization_key))
+        .filter(DimDate.checkup_year <= through_year if through_year is not None else True)
         .order_by(desc(DimDate.checkup_date), FactHealthTrajectory.measure_key.asc())
         .all()
     )
@@ -884,10 +1059,10 @@ def build_transition_chart_data(
     return {"dates": sorted(all_dates), "series": series}
 
 
-def load_latest_snapshots(year=None) -> dict[int, FactPersonCheckupSnapshot]:
+def load_latest_snapshots(year=None, organization_key=None) -> dict[int, FactPersonCheckupSnapshot]:
     rows = (
         FactPersonCheckupSnapshot.query.join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
-        .filter(DimDate.checkup_year == year if year is not None else True)
+        .filter(DimDate.checkup_year == year if year is not None else True, snapshot_scope(organization_key))
         .order_by(
             FactPersonCheckupSnapshot.person_key.asc(),
             desc(DimDate.checkup_date),
@@ -901,7 +1076,7 @@ def load_latest_snapshots(year=None) -> dict[int, FactPersonCheckupSnapshot]:
     return latest
 
 
-def load_latest_measurements(measure_codes: list[str], year=None) -> dict[tuple[int, str], float]:
+def load_latest_measurements(measure_codes: list[str], year=None, organization_key=None) -> dict[tuple[int, str], float]:
     rows = (
         db.session.query(
             FactCheckupMeasurement.person_key,
@@ -912,6 +1087,7 @@ def load_latest_measurements(measure_codes: list[str], year=None) -> dict[tuple[
         .join(DimDate, FactCheckupMeasurement.date_key == DimDate.date_key)
         .filter(
             DimMeasure.measure_code.in_(measure_codes),
+            measurement_scope(organization_key),
             DimDate.checkup_year == year if year is not None else FactCheckupMeasurement.value_numeric.isnot(None),
         )
         .order_by(
@@ -1148,22 +1324,25 @@ def coalesce_numeric(value: float | None) -> float:
     return value if value is not None else -1.0
 
 
-def build_dashboard_context() -> dict:
+def build_dashboard_context(sections=None) -> dict:
+    sections = {"indicators", "movement", "archetypes", "forecast", "quality"} if sections is None else set(sections)
     years, year, previous = dashboard_year_scope() if has_request_context() else ([], None, None)
-    latest_snapshots = load_latest_snapshots(year)
-    latest_measurements = load_latest_measurements(RISK_MEASURE_CODES, year)
+    organization_key = selected_organization_key()
+    latest_snapshots = load_latest_snapshots(year, organization_key) if "indicators" in sections else {}
+    latest_measurements = load_latest_measurements(RISK_MEASURE_CODES, year, organization_key) if "indicators" in sections else {}
     participant_ids = set(latest_snapshots) | {key[0] for key in latest_measurements}
     population_profiles = build_population_profiles(latest_snapshots, latest_measurements,
-        participant_ids=participant_ids if year is not None else None)
-    snapshot_query = FactPersonCheckupSnapshot.query.join(DimDate)
-    measurement_query = FactCheckupMeasurement.query.join(DimDate)
+        participant_ids=participant_ids if year is not None else None) if "indicators" in sections else []
+    snapshot_query = FactPersonCheckupSnapshot.query.join(DimDate).filter(snapshot_scope(organization_key))
+    measurement_query = FactCheckupMeasurement.query.join(DimDate).filter(measurement_scope(organization_key))
     if year is not None:
         snapshot_query = snapshot_query.filter(DimDate.checkup_year == year)
         measurement_query = measurement_query.filter(DimDate.checkup_year == year)
-    trajectory_rows = (load_selected_year_movements(previous, year) if previous is not None
-                       else ([] if year is not None else load_trajectory_rows()))
-    totals = dict(persons=len(population_profiles), snapshots=snapshot_query.count(),
-        measurements=measurement_query.count(), trajectories=len(trajectory_rows))
+    trajectory_rows = (load_selected_year_movements(previous, year, organization_key=organization_key) if previous is not None
+                       else ([] if year is not None else load_trajectory_rows())) if "movement" in sections else []
+    totals = dict(persons=len(population_profiles), snapshots=snapshot_query.count() if "indicators" in sections else 0,
+        measurements=measurement_query.count() if "indicators" in sections else 0,
+        trajectories=len(trajectory_rows) if "movement" in sections else None)
 
     key_risk_signals = [
         {
@@ -1202,18 +1381,19 @@ def build_dashboard_context() -> dict:
             profile["person"].cms_code.lower(),
         ),
     )[:20]
-    has_trajectory_data = totals["trajectories"] > 0
+    has_trajectory_data = bool(trajectory_rows)
 
     movement_summary = summarize_population_movement(trajectory_rows) if has_trajectory_data else []
     movement_interpretations = interpret_movement_patterns(movement_summary) if has_trajectory_data else []
     department_movement_summary = summarize_department_movement(trajectory_rows) if has_trajectory_data else []
     measure_movement_summary = summarize_measure_movement(trajectory_rows) if has_trajectory_data else []
     priority_intervention_list = rank_priority_departments(department_movement_summary) if has_trajectory_data else []
-    archetype_summary = build_archetype_qa_summary(year=year, participant_ids=participant_ids)
-    forecast_summary = build_forecast_qa_summary(year=year)
-    data_quality_summary = build_data_quality_qa_summary()
+    archetype_summary = build_archetype_qa_summary(year=year, participant_ids=participant_ids, organization_key=organization_key) if "archetypes" in sections else {"available": False}
+    forecast_summary = build_forecast_qa_summary(year=year, organization_key=organization_key) if "forecast" in sections else {"available": False}
+    data_quality_summary = build_data_quality_qa_summary(organization_key=organization_key) if "quality" in sections else {"available": False}
 
     return {
+        "organization_key": organization_key,
         "available_years": years,
         "selected_year": year,
         "comparison_year": previous,
@@ -1298,6 +1478,7 @@ def build_executive_brief_summary(yoy_brief: dict) -> dict:
 
 def build_dashboard_llm_payload(dashboard_context: dict) -> dict:
     payload = {
+        "organization_id": dashboard_context.get("organization_key"),
         "reporting_year": dashboard_context.get("selected_year"),
         "comparison_year": dashboard_context.get("comparison_year"),
         "totals": dashboard_context["totals"],
@@ -1349,11 +1530,11 @@ def build_dashboard_llm_payload(dashboard_context: dict) -> dict:
 def build_dashboard_qa_payload(dashboard_context: dict) -> dict:
     return {
         "population_risk_summary": build_dashboard_llm_payload(dashboard_context),
-        "department_risk_summary": build_department_risk_summary(year=dashboard_context.get("selected_year")),
+        "department_risk_summary": build_department_risk_summary(year=dashboard_context.get("selected_year"), organization_key=dashboard_context.get("organization_key")),
         "trajectory_movement_summary": build_trajectory_qa_summary(dashboard_context),
         "archetype_distribution": dashboard_context["archetype_summary"],
         "forecast_summary": dashboard_context["forecast_summary"],
-        "data_quality_warnings": build_data_quality_qa_summary(),
+        "data_quality_warnings": dashboard_context["data_quality_summary"],
     }
 
 
@@ -1577,14 +1758,15 @@ def build_data_quality_exploration(question: str, yoy_brief: dict) -> dict:
     }
 
 
-def build_department_risk_summary(year=None) -> list[dict]:
-    latest_snapshots = load_latest_snapshots(year)
-    latest_measurements = load_latest_measurements(RISK_MEASURE_CODES, year)
+def build_department_risk_summary(year=None, organization_key=None) -> list[dict]:
+    latest_snapshots = load_latest_snapshots(year, organization_key)
+    latest_measurements = load_latest_measurements(RISK_MEASURE_CODES, year, organization_key)
     profiles = build_population_profiles(latest_snapshots, latest_measurements, participant_ids=set(latest_snapshots) | {key[0] for key in latest_measurements} if year is not None else None)
 
     grouped: dict[str, list[dict]] = defaultdict(list)
+    labels = visit_organization_labels(year, organization_key) if organization_key is not None else {}
     for profile in profiles:
-        department = (profile["person"].department or "").strip()
+        department = (labels.get(profile["person"].person_key, "") if organization_key is not None else profile["person"].department or "").strip()
         if department:
             grouped[department].append(profile)
 
@@ -1652,12 +1834,13 @@ def build_trajectory_qa_summary(dashboard_context: dict) -> dict:
     }
 
 
-def build_archetype_qa_summary(year=None, participant_ids=None) -> dict:
+def build_archetype_qa_summary(year=None, participant_ids=None, organization_key=None) -> dict:
     if year is not None:
         from analytics.trajectory_archetypes import classify_archetype
         groups = defaultdict(list)
         query = FactHealthTrajectory.query.join(DimDate, FactHealthTrajectory.to_date_key == DimDate.date_key).filter(
             DimDate.checkup_year <= year,
+            trajectory_scope(organization_key),
             FactHealthTrajectory.person_key.in_(participant_ids or set()),
         ).order_by(DimDate.checkup_date, FactHealthTrajectory.trajectory_key)
         for row in query:
@@ -1712,7 +1895,9 @@ def build_archetype_qa_summary(year=None, participant_ids=None) -> dict:
     }
 
 
-def build_forecast_qa_summary(year=None) -> dict:
+def build_forecast_qa_summary(year=None, organization_key=None) -> dict:
+    if organization_key is not None:
+        return {"available": False, "message": "Organization-specific forecasts have not been computed."}
     forecast_rows = (
         FactPopulationForecast.query.join(DimMeasure, FactPopulationForecast.measure_key == DimMeasure.measure_key)
         .filter(FactPopulationForecast.base_date_key.in_(db.session.query(DimDate.date_key).filter(DimDate.checkup_year == year)) if year is not None else True)
@@ -1748,7 +1933,9 @@ def build_forecast_qa_summary(year=None) -> dict:
     }
 
 
-def build_data_quality_qa_summary() -> dict:
+def build_data_quality_qa_summary(organization_key=None) -> dict:
+    if organization_key is not None:
+        return {"available": False, "message": "Organization-specific data quality checks have not been computed."}
     quality_rows = FactDataQuality.query.order_by(FactDataQuality.warning_level.desc()).all()
     if not quality_rows:
         return {"available": False, "message": "No data quality checks are available yet."}

@@ -32,7 +32,7 @@
       </div>
     </div>
     <div class="level-right">
-      <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, year=yoy_brief.latest_year, previous_year=yoy_brief.previous_year, department=participation_department) }}">{{ participation_copy.back_to_dashboard }}</a>
+      <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, year=yoy_brief.latest_year, previous_year=yoy_brief.previous_year, department=participation_department, organization_id=selected_organization_id) }}">{{ participation_copy.back_to_dashboard }}</a>
     </div>
   </div>
 
@@ -97,7 +97,7 @@
         {% for comparison in participation.measure_comparisons %}
         <a
           class="button {% if comparison.measure == selected_measure %}is-link{% else %}is-light{% endif %}"
-          href="{{ url_for('main.dashboard_participation', measure=comparison.measure, lang=current_locale, year=yoy_brief.latest_year, previous_year=yoy_brief.previous_year, department=participation_department) }}"
+          href="{{ url_for('main.dashboard_participation', measure=comparison.measure, lang=current_locale, year=yoy_brief.latest_year, previous_year=yoy_brief.previous_year, department=participation_department, organization_id=selected_organization_id) }}"
         >{{ comparison.measure_label }}</a>
         {% endfor %}
       </div>

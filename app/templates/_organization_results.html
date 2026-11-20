@@ -4,7 +4,7 @@
   <ul>
     {% for organization in organizations %}
     <li class="mb-4">
-      <a class="table-link" href="{{ url_for('main.organization_detail', organization_key=organization.organization_key, lang=current_locale) }}">{{ organization.name }}</a>
+      <a class="table-link" href="{{ url_for('main.dashboard', organization_id=organization.organization_key, lang=current_locale) }}">{{ organization.name }}</a>
       {% if organization.parent %}<p class="is-size-7 has-text-grey">{{ organization.parent.name }}</p>{% endif %}
     </li>
     {% endfor %}

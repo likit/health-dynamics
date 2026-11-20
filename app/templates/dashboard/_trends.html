@@ -1,0 +1,83 @@
+<section class="mb-5">
+  <div class="level mb-3">
+    <div class="level-left">
+      <div>
+        <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Trend Charts</p>
+        <h2 class="title is-3 mb-1">Trend Charts</h2>
+        <p class="table-caption mb-0">Year-over-year trend tables separate all-person annual change from matched-person movement.</p>
+      </div>
+    </div>
+  </div>
+
+  {% if yoy_brief.available %}
+  <div class="columns is-multiline is-variable is-4">
+    <div class="column is-12">
+      <div class="box section-card">
+        <h3 class="title is-5 mb-1">Cross-Sectional Year Comparison</h3>
+        <p class="table-caption mb-4">Among all people checked in each year, what percent were abnormal?</p>
+        <div class="table-container">
+          <table class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Measure</th>
+                <th class="has-text-right">Previous Denominator</th>
+                <th class="has-text-right">Latest Denominator</th>
+                <th class="has-text-right">Previous Abnormal %</th>
+                <th class="has-text-right">Latest Abnormal %</th>
+                <th class="has-text-right">Delta (percentage points)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in yoy_brief.cross_sectional_comparison %}
+              <tr>
+                <td>{{ row.measure }}</td>
+                <td class="has-text-right">{{ row.denominator_previous }}</td>
+                <td class="has-text-right">{{ row.denominator_latest }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.abnormal_percent_previous) }}%</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.abnormal_percent_latest) }}%</td>
+                <td class="has-text-right">{{ "%+.2f"|format(row.delta_percentage_points) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-12">
+      <div class="box section-card">
+        <h3 class="title is-5 mb-1">Matched Cohort Year Comparison</h3>
+        <p class="table-caption mb-4">Among people present in both years, what percent were abnormal in each year?</p>
+        <div class="table-container">
+          <table class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Measure</th>
+                <th class="has-text-right">Matched Denominator</th>
+                <th class="has-text-right">Previous Abnormal %</th>
+                <th class="has-text-right">Latest Abnormal %</th>
+                <th class="has-text-right">Delta (percentage points)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in yoy_brief.matched_cohort_comparison %}
+              <tr>
+                <td>{{ row.measure }}</td>
+                <td class="has-text-right">{{ row.denominator_matched }}</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.abnormal_percent_previous_matched) }}%</td>
+                <td class="has-text-right">{{ "%.2f"|format(row.abnormal_percent_latest_matched) }}%</td>
+                <td class="has-text-right">{{ "%+.2f"|format(row.delta_percentage_points_matched) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="notification empty-trajectory-note">
+    Year-over-year briefing requires at least two checkup years. Current dashboard shows available cross-sectional results.
+  </div>
+  {% endif %}
+</section>

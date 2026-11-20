@@ -21,12 +21,13 @@ def reference_criteria(indicator, locale):
     return [dict(label=label, range=interval) for label, interval in zip(labels, ranges)]
 
 
-def build_health_profile(*, year, indicator="BMI", locale="en", minimum_cell_size=5):
+def build_health_profile(*, year, indicator="BMI", locale="en", minimum_cell_size=5,
+                         participant_ids=None, measure_values=None, organization_key=None):
     if indicator not in PROFILE_INDICATORS:
         raise ValueError("Unsupported health profile indicator")
     thai = locale == "th"
-    participants = load_snapshot_population(year)
-    values = load_year_measure_maps(year)[indicator]
+    participants = load_snapshot_population(year, organization_key=organization_key) if participant_ids is None else participant_ids
+    values = load_year_measure_maps(year, organization_key=organization_key)[indicator] if measure_values is None else measure_values
     counts = Counter(normal=0, borderline=0, abnormal=0, missing=0)
     for person_key in participants:
         value = values.get(person_key)

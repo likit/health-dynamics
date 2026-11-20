@@ -14,18 +14,19 @@ from app.health_dynamics.localization import (
 )
 from app.models import DimDate, DimMeasure, DimPerson, FactCheckupMeasurement, FactPersonCheckupSnapshot
 from analytics.risk_rules import classify_status
+from analytics.organization_scope import snapshot_scope, measurement_scope
 
 DEFAULT_MIN_CELL_SIZE = 5
 PARTICIPATION_MEASURES = ("BMI", "Gluc", "LDL", "TG", "HDL")
 STATUS_ORDER = ("normal", "borderline", "abnormal")
 
 
-def load_participant_ids(year: int, *, department: str | None = None) -> set[int]:
+def load_participant_ids(year: int, *, department: str | None = None, organization_key=None) -> set[int]:
     query = (
         db.session.query(FactPersonCheckupSnapshot.person_key)
         .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
         .join(DimPerson, FactPersonCheckupSnapshot.person_key == DimPerson.person_key)
-        .filter(DimDate.checkup_year == year)
+        .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
     )
     if department:
         query = query.filter(DimPerson.department == department)
@@ -47,6 +48,7 @@ def load_latest_measure_values(
     *,
     participant_ids: set[int] | None = None,
     department: str | None = None,
+    organization_key: int | None = None,
 ) -> dict[int, float]:
     if measure_code == "BMI":
         query = (
@@ -59,6 +61,7 @@ def load_latest_measure_values(
             .filter(
                 DimDate.checkup_year == year,
                 FactPersonCheckupSnapshot.bmi.isnot(None),
+                snapshot_scope(organization_key),
             )
             .order_by(
                 FactPersonCheckupSnapshot.person_key.asc(),
@@ -89,6 +92,7 @@ def load_latest_measure_values(
             DimDate.checkup_year == year,
             DimMeasure.measure_code == measure_code,
             FactCheckupMeasurement.value_numeric.isnot(None),
+            measurement_scope(organization_key),
         )
         .order_by(
             FactCheckupMeasurement.person_key.asc(),
@@ -241,9 +245,10 @@ def build_participation_cohort(
     current_year: int,
     *,
     department: str | None = None,
+    organization_key: int | None = None,
 ) -> dict[str, Any]:
-    previous_ids = load_participant_ids(previous_year, department=department)
-    current_ids = load_participant_ids(current_year, department=department)
+    previous_ids = load_participant_ids(previous_year, department=department, organization_key=organization_key)
+    current_ids = load_participant_ids(current_year, department=department, organization_key=organization_key)
     sets = classify_participation_sets(previous_ids, current_ids)
 
     returners = sets["returners"]
@@ -257,6 +262,7 @@ def build_participation_cohort(
         "previous_year": previous_year,
         "current_year": current_year,
         "department": department,
+        "organization_key": organization_key,
         "previous_ids": previous_ids,
         "current_ids": current_ids,
         "returner_ids": returners,
@@ -367,13 +373,13 @@ def build_participation_measure_comparison(
     new_participants = cohort["new_participant_ids"]
     non_returners = cohort["non_returner_ids"]
 
-    previous_values = load_latest_measure_values(previous_year, measure_code, participant_ids=previous_ids, department=cohort["department"])
-    current_values = load_latest_measure_values(current_year, measure_code, participant_ids=current_ids, department=cohort["department"])
+    previous_values = load_latest_measure_values(previous_year, measure_code, participant_ids=previous_ids, department=cohort["department"], organization_key=cohort.get("organization_key"))
+    current_values = load_latest_measure_values(current_year, measure_code, participant_ids=current_ids, department=cohort["department"], organization_key=cohort.get("organization_key"))
 
     rows = [
         _build_group_row(
             label=localized_text("Previous-year overall participants", "ผู้เข้าร่วมทั้งหมดของปีก่อน", locale=active_locale),
-            cohort_name=localized_text("Cross-sectional previous-year population", "ประชากรภาพรวมของปีก่อน", locale=active_locale),
+            cohort_name=localized_text("Cross-sectional previous-year population", "บุคลากรภาพรวมของปีก่อน", locale=active_locale),
             year=previous_year,
             participant_ids=previous_ids,
             value_map=previous_values,
@@ -382,7 +388,7 @@ def build_participation_measure_comparison(
         ),
         _build_group_row(
             label=localized_text("Current-year overall participants", "ผู้เข้าร่วมทั้งหมดของปีปัจจุบัน", locale=active_locale),
-            cohort_name=localized_text("Cross-sectional current-year population", "ประชากรภาพรวมของปีปัจจุบัน", locale=active_locale),
+            cohort_name=localized_text("Cross-sectional current-year population", "บุคลากรภาพรวมของปีปัจจุบัน", locale=active_locale),
             year=current_year,
             participant_ids=current_ids,
             value_map=current_values,
@@ -534,7 +540,7 @@ def build_participation_cautions(
         cautions.append(
             localized_text(
                 "The returner cohort is much smaller than either annual population, so paired changes should be read cautiously.",
-                "กลุ่มผู้กลับมาตรวจมีขนาดเล็กกว่าประชากรรายปีอย่างมาก จึงควรตีความการเปลี่ยนแปลงแบบจับคู่ด้วยความระมัดระวัง",
+                "กลุ่มผู้กลับมาตรวจมีขนาดเล็กกว่าบุคลากรรายปีอย่างมาก จึงควรตีความการเปลี่ยนแปลงแบบจับคู่ด้วยความระมัดระวัง",
                 locale=locale,
             )
         )
@@ -702,7 +708,7 @@ def _build_participation_caution_sentence(
         caution_parts.append(
             localized_text(
                 "The returner cohort is small relative to the annual populations, so the paired comparison should be interpreted cautiously.",
-                "กลุ่มผู้กลับมาตรวจมีขนาดเล็กเมื่อเทียบกับประชากรรายปี จึงควรตีความการเปรียบเทียบแบบจับคู่ด้วยความระมัดระวัง",
+                "กลุ่มผู้กลับมาตรวจมีขนาดเล็กเมื่อเทียบกับบุคลากรรายปี จึงควรตีความการเปรียบเทียบแบบจับคู่ด้วยความระมัดระวัง",
                 locale=locale,
             )
         )
@@ -729,13 +735,14 @@ def build_participation_analysis(
     current_year: int,
     *,
     department: str | None = None,
+    organization_key: int | None = None,
     locale: str | None = None,
     measure_codes: tuple[str, ...] | list[str] | None = None,
     minimum_cell_size: int = DEFAULT_MIN_CELL_SIZE,
 ) -> dict[str, Any]:
     active_locale = normalize_locale(locale or DEFAULT_LOCALE)
     selected_measures = tuple(measure_codes or PARTICIPATION_MEASURES)
-    cohort = build_participation_cohort(previous_year, current_year, department=department)
+    cohort = build_participation_cohort(previous_year, current_year, department=department, organization_key=organization_key)
     measure_comparisons = [
         build_participation_measure_comparison(
             previous_year=previous_year,
@@ -765,6 +772,7 @@ def build_participation_analysis(
         "previous_year": previous_year,
         "current_year": current_year,
         "department": department,
+        "organization_key": organization_key,
         "selected_measures": selected_measures,
         "cohort": cohort,
         "cohort_display": build_participation_cohort_display(cohort, minimum_cell_size=minimum_cell_size),
@@ -822,6 +830,7 @@ def build_participation_api_response(
     current_year: int,
     indicator: str,
     department: str | None = None,
+    organization_key: int | None = None,
     locale: str | None = None,
     minimum_cell_size: int = DEFAULT_MIN_CELL_SIZE,
 ) -> dict[str, Any]:
@@ -831,6 +840,7 @@ def build_participation_api_response(
         previous_year=previous_year,
         current_year=current_year,
         department=department,
+        organization_key=organization_key,
         locale=active_locale,
         measure_codes=(indicator_code,),
         minimum_cell_size=minimum_cell_size,
@@ -842,7 +852,7 @@ def build_participation_api_response(
             "previous_year": previous_year,
             "current_year": current_year,
             "indicator": indicator_code,
-            "applied_filters": {"department": department},
+            "applied_filters": {"department": department, **({"organization_id": organization_key} if organization_key is not None else {})},
             "cohort_definitions": {
                 "previous_year": "Participants observed in the previous year",
                 "current_year": "Participants observed in the current year",
@@ -1026,7 +1036,7 @@ def build_participation_api_response(
         "previous_year": previous_year,
         "current_year": current_year,
         "indicator": indicator_code,
-        "applied_filters": {"department": department},
+        "applied_filters": {"department": department, **({"organization_id": organization_key} if organization_key is not None else {})},
         "cohort_definitions": {
             "previous_year": "Participants observed in the previous year",
             "current_year": "Participants observed in the current year",

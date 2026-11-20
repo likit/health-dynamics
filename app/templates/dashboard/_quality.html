@@ -1,0 +1,33 @@
+<section class="mb-5">
+  <div class="box section-card">
+    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ dashboard_copy.data_quality.kicker }}</p>
+    <h2 class="title is-3 mb-1">{{ dashboard_copy.data_quality.title }}</h2>
+    {% if data_quality_summary.available %}
+    <p class="table-caption mb-4">{{ dashboard_copy.data_quality.description }}</p>
+    <p class="table-caption mb-4">{{ 'การตรวจสอบคุณภาพข้อมูลครอบคลุมทุกปีในชุดข้อมูล' if current_locale == 'th' else 'Data quality checks cover all years in the dataset.' }}</p>
+    <div class="columns is-variable is-4">
+      <div class="column">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.total_checks }}</p>
+          <p class="risk-value mt-3">{{ data_quality_summary.summary.total_checks }}</p>
+        </div>
+      </div>
+      <div class="column">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.warning_checks }}</p>
+          <p class="risk-value mt-3">{{ data_quality_summary.summary.warning_checks }}</p>
+        </div>
+      </div>
+      <div class="column">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.data_quality.high_risk_checks }}</p>
+          <p class="risk-value mt-3">{{ data_quality_summary.summary.high_risk_checks }}</p>
+        </div>
+      </div>
+    </div>
+    <a class="button is-light mt-3" href="{{ url_for('main.data_quality', lang=current_locale, organization_id=selected_organization_id) }}">{{ dashboard_copy.data_quality.open_page }}</a>
+    {% else %}
+    <p class="table-caption mb-0">{{ data_quality_summary.message }}</p>
+    {% endif %}
+  </div>
+</section>

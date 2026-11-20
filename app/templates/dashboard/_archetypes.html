@@ -1,0 +1,32 @@
+<section class="mb-5">
+  <div class="box section-card executive-hero">
+    <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ 'แนวโน้มตามช่วงเวลา' if current_locale == 'th' else 'LONGITUDINAL SIGNALS' }}</p>
+    <h2 class="title is-3 mb-1">{{ 'รูปแบบการเปลี่ยนแปลง' if current_locale == 'th' else 'Patterns of Change' }}</h2>
+    {% if archetype_summary.available %}
+    <p class="table-caption mb-4">{{ dashboard_copy.archetypes.description }}</p>
+    <div class="columns is-variable is-4">
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ 'รูปแบบที่พบบ่อยที่สุด' if current_locale == 'th' else 'Most common pattern' }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.distribution[0].archetype }}</p>
+          <p class="has-text-grey mb-0">{{ dashboard_copy.archetypes.records.format(count=archetype_summary.distribution[0].count) }}</p>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.archetypes.top_progressive }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.progressive_deterioration_measures[0].measure if archetype_summary.progressive_deterioration_measures else "-" }}</p>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="box risk-card">
+          <p class="heading has-text-grey">{{ dashboard_copy.archetypes.top_chronic }}</p>
+          <p class="title is-5 mt-3">{{ archetype_summary.chronic_high_risk_measures[0].measure if archetype_summary.chronic_high_risk_measures else "-" }}</p>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <p class="table-caption mb-0">{{ archetype_summary.message }}</p>
+    {% endif %}
+  </div>
+</section>

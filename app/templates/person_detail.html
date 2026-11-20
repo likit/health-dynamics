@@ -4,7 +4,7 @@
 
 {% block content %}
 <section class="mb-6">
-  <a class="button is-light mb-4" href="{{ url_for('main.persons', lang=current_locale) }}">{{ t('person.back') }}</a>
+  <a class="button is-light mb-4" href="{{ url_for('main.persons', lang=current_locale, organization_id=selected_organization_id) }}">{{ t('person.back') }}</a>
   <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ t('person.profile') }}</p>
   <h1 class="title is-3 mb-1" aria-label="{{ t('person.masked_name_label') }}">••••••••</h1>
   <p class="has-text-grey mb-0">{{ t('person.cms') }} {{ person.cms_code }}{% if person.employee_id %} · {{ t('person.employee') }} {{ person.employee_id }}{% endif %}</p>
@@ -116,7 +116,7 @@
         <tbody>
           <tr><th>{{ t('person.demographics.prefix') }}</th><td>{{ person.prefix or "-" }}</td></tr>
           <tr><th>{{ t('person.demographics.gender') }}</th><td>{{ person.gender or "-" }}</td></tr>
-          <tr><th>{{ t('person.demographics.department') }}</th><td>{{ person.department or "-" }}</td></tr>
+          <tr><th>{{ t('person.demographics.department') }}</th><td>{{ latest_snapshot.organization.name if selected_organization and latest_snapshot and latest_snapshot.organization else person.department or "-" }}</td></tr>
           <tr><th>{{ t('person.demographics.cms_code') }}</th><td>{{ person.cms_code }}</td></tr>
           <tr><th>{{ t('person.demographics.employee_id') }}</th><td>{{ person.employee_id or "-" }}</td></tr>
         </tbody>

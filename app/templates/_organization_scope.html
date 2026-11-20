@@ -1,0 +1,10 @@
+{% if selected_organization %}
+<section class="notification is-primary is-light mb-5" aria-label="{{ 'หน่วยงานที่เลือก' if current_locale == 'th' else 'Selected organization' }}">
+  <p class="has-text-weight-semibold">{{ 'กำลังแสดงข้อมูลของ' if current_locale == 'th' else 'Viewing data for' }}: {{ selected_organization.name }}</p>
+  <p class="is-size-7 mt-1">{{ 'รวมหน่วยงานย่อยทั้งหมด โดยใช้สังกัด ณ วันที่ตรวจสุขภาพ' if current_locale == 'th' else 'Includes child organizations, using affiliation at the time of each checkup.' }}</p>
+  <div class="buttons are-small mt-3 mb-0">
+    <a class="button is-light" href="{{ url_for('main.home', lang=current_locale) }}">{{ 'เปลี่ยนหน่วยงาน' if current_locale == 'th' else 'Change organization' }}</a>
+    <a class="button is-light" href="{{ url_for('main.dashboard', year=request.args.get('year'), previous_year=request.args.get('previous_year'), lang=current_locale) }}">{{ 'ดูภาพรวมทุกหน่วยงาน' if current_locale == 'th' else 'View all organizations' }}</a>
+  </div>
+</section>
+{% endif %}

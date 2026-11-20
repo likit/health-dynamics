@@ -114,7 +114,7 @@
         {% for row in forecast_rows %}
         <tr>
           <td>
-            <a class="table-link" href="{{ url_for('main.forecast', measure_key=row.measure_key) }}">{{ row.measure.measure_name }}</a>
+            <a class="table-link" href="{{ url_for('main.forecast', measure_key=row.measure_key, organization_id=selected_organization_id) }}">{{ row.measure.measure_name }}</a>
           </td>
           <td class="has-text-right">{{ row.current_normal_count }}</td>
           <td class="has-text-right">{{ row.current_borderline_count }}</td>

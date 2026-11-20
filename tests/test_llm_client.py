@@ -81,7 +81,7 @@ class BuildClientTests(unittest.TestCase):
     def test_executive_brief_falls_back_to_local_when_typhoon_fails(self):
         local_summary = (
             "Headline:\nสรุปประเด็นหลัก\n\n"
-            "Executive Summary:\nสรุปสุขภาพประชากร\n\n"
+            "Executive Summary:\nสรุปสุขภาพบุคลากร\n\n"
             "Why It Matters:\nผู้บริหารควรติดตาม\n\n"
             "Suggested Next Exploration:\n- ตรวจสอบข้อมูลเพิ่มเติม"
         )

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Health Dynamics · Visual insight{% endblock %}
+{% block content %}
+<a href="{{ url_for('main.dashboard', year=selected_year, previous_year=comparison_year, lang=current_locale, organization_id=selected_organization_id) }}">{{ 'กลับไปแดชบอร์ด' if current_locale == 'th' else 'Back to dashboard' }}</a>
+{% if persisted_executive_brief.available %}
+<h1 class="title is-4 mt-4">{{ persisted_executive_brief.headline }}</h1>
+<p style="white-space:pre-line">{{ persisted_executive_brief.executive_summary }}</p>
+{% endif %}
+<div class="mt-4">{% include "_visual_insight_card.html" %}</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega@5/build/vega.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@5/build/vega-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@6/build/vega-embed.min.js"></script>
+<script src="{{ url_for('static', filename='health-profile.js') }}"></script>
+{% endblock %}

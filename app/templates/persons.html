@@ -14,6 +14,7 @@
 </section>
 
 <form method="get" class="box mb-5">
+      {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}"><input type="hidden" name="year" value="{{ request.args.get('year', '') }}">{% endif %}
   <div class="field has-addons">
     <div class="control is-expanded">
       <input
@@ -49,7 +50,7 @@
         <td>{{ person.full_name }}</td>
         <td>{{ person.department or "-" }}</td>
         <td>
-          <a class="table-link" href="{{ url_for('main.person_detail', person_id=person.person_key) }}">View</a>
+          <a class="table-link" href="{{ url_for('main.person_detail', person_id=person.person_key, organization_id=selected_organization_id) }}">View</a>
         </td>
       </tr>
       {% endfor %}

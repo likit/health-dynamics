@@ -1,0 +1,155 @@
+<section class="mt-6 mb-5">
+  <div class="level mb-3">
+    <div class="level-left">
+      <div>
+        <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Movement Analysis</p>
+        <h2 class="title is-3 mb-1">Movement Analysis</h2>
+        <p class="table-caption mb-0">Trajectory records show how people move between risk states across checkup years.</p>
+      </div>
+    </div>
+  </div>
+
+  {% if has_trajectory_data %}
+  <div class="columns is-multiline is-variable is-4">
+    <div class="column is-6-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Population Movement Summary</h3>
+        <p class="table-caption mb-4">Counts and percentages for the major status transitions in the trajectory fact table.</p>
+        <div class="table-container">
+          <table id="movement-summary-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Status Transition</th>
+                <th class="has-text-right">Count</th>
+                <th class="has-text-right">Percentage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in movement_summary %}
+              <tr>
+                <td>{{ row.transition }}</td>
+                <td class="has-text-right">{{ row.count }}</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.percentage) }}%</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-6-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Movement Interpretation</h3>
+        <p class="table-caption mb-4">Rule-based reading of the dominant movement patterns in the current trajectory dataset.</p>
+        {% for message in movement_interpretations %}
+        <div class="notification movement-callout">
+          {{ message }}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="column is-12">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Department Movement Summary</h3>
+        <p class="table-caption mb-4">Trajectory dynamics grouped by department, including worsening, higher-risk, and persistent abnormal movement.</p>
+        <div class="table-container">
+          <table id="department-movement-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Department</th>
+                <th class="has-text-right">Persons with Trajectories</th>
+                <th class="has-text-right">Improving %</th>
+                <th class="has-text-right">Stable %</th>
+                <th class="has-text-right">Worsening %</th>
+                <th class="has-text-right">Higher-Risk %</th>
+                <th class="has-text-right">Remaining Abnormal %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in department_movement_summary %}
+              <tr>
+                <td>{{ row.department }}</td>
+                <td class="has-text-right">{{ row.person_count }}</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.improving_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.stable_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.worsening_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.higher_risk_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.remaining_abnormal_pct) }}%</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-7-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Measure-Specific Movement</h3>
+        <p class="table-caption mb-4">Transitions summarized by measure to show where deterioration and recovery concentrate.</p>
+        <div class="table-container">
+          <table id="measure-movement-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Measure Name</th>
+                <th class="has-text-right">Normal to Borderline</th>
+                <th class="has-text-right">Normal to Abnormal</th>
+                <th class="has-text-right">Borderline to Abnormal</th>
+                <th class="has-text-right">Abnormal to Abnormal</th>
+                <th class="has-text-right">Abnormal to Normal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in measure_movement_summary %}
+              <tr>
+                <td>{{ row.measure_name }}</td>
+                <td class="has-text-right">{{ row.normal_to_borderline }}</td>
+                <td class="has-text-right">{{ row.normal_to_abnormal }}</td>
+                <td class="has-text-right">{{ row.borderline_to_abnormal }}</td>
+                <td class="has-text-right">{{ row.abnormal_to_abnormal }}</td>
+                <td class="has-text-right">{{ row.abnormal_to_normal }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="column is-5-desktop">
+      <div class="box section-card">
+        <h3 class="title is-4 mb-1">Priority Intervention List</h3>
+        <p class="table-caption mb-4">Departments ranked by worsening movement, higher-risk transitions, and persistent abnormal trajectories.</p>
+        <div class="table-container">
+          <table id="priority-department-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+            <thead>
+              <tr>
+                <th>Department</th>
+                <th class="has-text-right">Worsening %</th>
+                <th class="has-text-right">Higher-Risk %</th>
+                <th class="has-text-right">Persistent Abnormal %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in priority_intervention_list %}
+              <tr>
+                <td>{{ row.department }}</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.worsening_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.higher_risk_pct) }}%</td>
+                <td class="has-text-right">{{ "%.1f"|format(row.remaining_abnormal_pct) }}%</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="notification empty-trajectory-note">
+    Health Movement Analysis requires at least two checkup years. No trajectory records are available yet.
+  </div>
+  {% endif %}
+</section>

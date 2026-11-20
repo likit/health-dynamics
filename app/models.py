@@ -42,6 +42,26 @@ def validate_organization_hierarchy(session, flush_context, instances):
                 current = current.parent
 
 
+class DimCampus(db.Model):
+    """Campus location, independent of the organizational hierarchy."""
+
+    __tablename__ = "dim_campus"
+    __table_args__ = (
+        db.CheckConstraint("latitude BETWEEN -90 AND 90", name="campus_latitude_range"),
+        db.CheckConstraint("longitude BETWEEN -180 AND 180", name="campus_longitude_range"),
+        db.CheckConstraint(
+            "(latitude IS NULL AND longitude IS NULL) OR "
+            "(latitude IS NOT NULL AND longitude IS NOT NULL)",
+            name="campus_coordinate_pair",
+        ),
+    )
+
+    campus_key = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(255), nullable=False)
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+
+
 class DimPerson(db.Model):
     __tablename__ = "dim_person"
 
@@ -196,6 +216,8 @@ class FactPersonCheckupSnapshot(db.Model):
     snapshot_key = db.Column(db.Integer, primary_key=True)
     organization_key = db.Column(db.Integer, db.ForeignKey("dim_organization.organization_key"), nullable=True, index=True)
     organization = db.relationship("DimOrganization")
+    campus_key = db.Column(db.Integer, db.ForeignKey("dim_campus.campus_key"), nullable=True, index=True)
+    campus = db.relationship("DimCampus")
     person_key = db.Column(
         db.Integer,
         db.ForeignKey("dim_person.person_key"),
@@ -395,6 +417,7 @@ class ExecutiveBrief(db.Model):
     why_it_matters = db.Column(db.Text, nullable=True)
     suggested_next_exploration = db.Column(db.Text, nullable=True)
     insight_packets_json = db.Column(db.Text, nullable=True)
+    visual_recommendation_json = db.Column(db.Text, nullable=True)
     model_name = db.Column(db.String(255), nullable=True)
     generation_status = db.Column(db.String(32), nullable=False, default="failed", index=True)
     validation_status = db.Column(db.String(32), nullable=False, default="failed", index=True)
@@ -456,3 +479,32 @@ class PersonHealthSummary(db.Model):
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
     )
+
+
+class AdminUser(db.Model):
+    __tablename__ = "admin_user"
+    admin_key = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(100), nullable=False, unique=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+
+class OrganizationCampusMapping(db.Model):
+    """Manually maintained reference data; never inferred checkup membership."""
+    __tablename__ = "organization_campus_mapping"
+    mapping_key = db.Column(db.Integer, primary_key=True)
+    organization_key = db.Column(db.Integer, db.ForeignKey("dim_organization.organization_key"), nullable=False)
+    campus_key = db.Column(db.Integer, db.ForeignKey("dim_campus.campus_key"), nullable=False)
+    __table_args__ = (db.UniqueConstraint("organization_key", "campus_key"),)
+    organization = db.relationship("DimOrganization")
+    campus = db.relationship("DimCampus")
+
+
+class ReferenceDataAudit(db.Model):
+    __tablename__ = "reference_data_audit"
+    audit_key = db.Column(db.Integer, primary_key=True)
+    changed_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    username = db.Column(db.String(100), nullable=False)
+    entity = db.Column(db.String(100), nullable=False)
+    record_key = db.Column(db.Integer, nullable=False)
+    before_json = db.Column(db.Text, nullable=True)
+    after_json = db.Column(db.Text, nullable=True)

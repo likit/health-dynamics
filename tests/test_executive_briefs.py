@@ -306,13 +306,13 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
     def test_parser_accepts_markdown_and_thai_section_headings(self) -> None:
         sections = parse_brief_sections(
             "## **หัวข้อ:** ประเด็นสุขภาพที่ควรติดตาม\n\n"
-            "**สรุปผู้บริหาร:** ภาพรวมสุขภาพประชากร\n\n"
+            "**สรุปผู้บริหาร:** ภาพรวมสุขภาพบุคลากร\n\n"
             "### เหตุใดจึงสำคัญ\nผู้บริหารควรติดตามแนวโน้ม\n\n"
             "**การสำรวจต่อไปที่แนะนำ:**\n- เปรียบเทียบตามหน่วยงาน"
         )
 
         self.assertEqual(sections["headline"], "ประเด็นสุขภาพที่ควรติดตาม")
-        self.assertEqual(sections["executive_summary"], "ภาพรวมสุขภาพประชากร")
+        self.assertEqual(sections["executive_summary"], "ภาพรวมสุขภาพบุคลากร")
         self.assertEqual(sections["why_it_matters"], "ผู้บริหารควรติดตามแนวโน้ม")
         self.assertEqual(sections["suggested_next_exploration"], ["เปรียบเทียบตามหน่วยงาน"])
 

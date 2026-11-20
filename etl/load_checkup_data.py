@@ -618,7 +618,7 @@ def import_csv(csv_path: Path) -> ImportStats:
                 if person.department not in organizations:
                     organizations[person.department] = get_or_create_mu_organization(row["CShortName"])
                 organization = organizations[person.department]
-                # The source's sex-code mapping is unconfirmed; retain its code.
+                # Retain the source code; code 1 is male and code 2 is female.
                 person.gender = clean_value(row["Sex"]) or None
                 dim_date = get_or_create_date(checkup_date, stats)
                 db.session.flush()

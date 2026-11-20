@@ -21,6 +21,7 @@ from app.models import (
     FactHealthTrajectory,
     FactPersonCheckupSnapshot,
 )
+from analytics.organization_scope import snapshot_scope, measurement_scope, visit_organization_labels
 from analytics.participation import build_participation_analysis
 from analytics.risk_rules import THRESHOLD_RULES, classify_status
 
@@ -29,7 +30,7 @@ MEASURE_CODES = [code for code in THRESHOLD_RULES if code != "BMI"]
 YOY_MEASURE_CODES = ["BMI", *MEASURE_CODES]
 
 
-def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_year: int | None = None) -> dict:
+def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_year: int | None = None, organization_key: int | None = None, include_participation: bool = True) -> dict:
     """
     Build an aggregated year-over-year briefing payload.
 
@@ -45,7 +46,7 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
     changes with true matched-person movement.
     """
 
-    years = load_available_years()
+    years = load_available_years(organization_key=organization_key)
     latest_year = year if year is not None else (years[-1] if years else None)
     if latest_year is not None and latest_year not in years:
         return {"available": False, "latest_year": latest_year, "previous_year": previous_year,
@@ -63,12 +64,12 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
             "reason": "Year-over-year briefing requires at least two checkup years.",
         }
 
-    previous_snapshot_people = load_snapshot_population(previous_year)
-    latest_snapshot_people = load_snapshot_population(latest_year)
+    previous_snapshot_people = load_snapshot_population(previous_year, organization_key=organization_key)
+    latest_snapshot_people = load_snapshot_population(latest_year, organization_key=organization_key)
     matched_snapshot_people = previous_snapshot_people & latest_snapshot_people
 
-    previous_measure_maps = load_year_measure_maps(previous_year)
-    latest_measure_maps = load_year_measure_maps(latest_year)
+    previous_measure_maps = load_year_measure_maps(previous_year, organization_key=organization_key)
+    latest_measure_maps = load_year_measure_maps(latest_year, organization_key=organization_key)
 
     cross_sectional_comparison = build_cross_sectional_comparison(
         previous_measure_maps,
@@ -79,7 +80,7 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
         latest_measure_maps,
     )
 
-    trajectory_rows = load_selected_year_movements(previous_year, latest_year, previous_measure_maps, latest_measure_maps)
+    trajectory_rows = load_selected_year_movements(previous_year, latest_year, previous_measure_maps, latest_measure_maps, organization_key=organization_key)
     trajectory_movement = summarize_trajectory_movement(trajectory_rows)
     trajectory_measure_summary = summarize_trajectory_by_measure(
         trajectory_rows,
@@ -88,14 +89,16 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
     participation = build_participation_analysis(
         previous_year=previous_year,
         current_year=latest_year,
+        organization_key=organization_key,
         locale=locale,
-    )
+    ) if include_participation else None
     department_attention = summarize_department_attention(trajectory_rows)
     data_caveats = build_data_caveats(
         cross_sectional_comparison,
         matched_cohort_comparison,
+        organization_key=organization_key,
     )
-    data_caveats = deduplicate_strings(data_caveats + participation.get("cautions", []))
+    data_caveats = deduplicate_strings(data_caveats + (participation.get("cautions", []) if participation else []))
     positive_signals = build_positive_signals(
         cross_sectional_comparison,
         matched_cohort_comparison,
@@ -136,22 +139,21 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
     }
 
 
-def load_available_years() -> list[int]:
-    rows = (
-        db.session.query(DimDate.checkup_year)
-        .distinct()
-        .order_by(DimDate.checkup_year.asc())
-        .all()
-    )
+def load_available_years(organization_key=None) -> list[int]:
+    query = db.session.query(DimDate.checkup_year)
+    if organization_key is not None:
+        query = query.join(FactPersonCheckupSnapshot, FactPersonCheckupSnapshot.date_key == DimDate.date_key).filter(snapshot_scope(organization_key))
+    rows = query.distinct().order_by(DimDate.checkup_year.asc()).all()
     return [year for (year,) in rows]
 
 
-def load_selected_year_movements(previous_year, latest_year, previous_maps=None, latest_maps=None):
+def load_selected_year_movements(previous_year, latest_year, previous_maps=None, latest_maps=None, organization_key=None):
     """Compare latest observations at the two selected endpoints, even across gaps."""
     from analytics.trajectory import classify_trajectory_direction, classify_risk_direction
-    previous_maps = previous_maps if previous_maps is not None else load_year_measure_maps(previous_year)
-    latest_maps = latest_maps if latest_maps is not None else load_year_measure_maps(latest_year)
+    previous_maps = previous_maps if previous_maps is not None else load_year_measure_maps(previous_year, organization_key=organization_key)
+    latest_maps = latest_maps if latest_maps is not None else load_year_measure_maps(latest_year, organization_key=organization_key)
     people = {person.person_key: person for person in DimPerson.query.all()}
+    labels = visit_organization_labels(latest_year, organization_key) if organization_key is not None else {}
     names = dict(db.session.query(DimMeasure.measure_code, DimMeasure.measure_name).all())
     rows = []
     for code in YOY_MEASURE_CODES:
@@ -163,25 +165,25 @@ def load_selected_year_movements(previous_year, latest_year, previous_maps=None,
             previous_status, current_status = classify_status(code, before), classify_status(code, after)
             percent = ((after - before) / before * 100) if before else None
             rows.append(dict(person_key=person_key, measure_code=code, measure_name=names.get(code, code),
-                department=people[person_key].department or "", from_year=previous_year, to_year=latest_year,
+                department=labels.get(person_key, "") if organization_key is not None else people[person_key].department or "", from_year=previous_year, to_year=latest_year,
                 status_transition=f"{previous_status}_to_{current_status}",
                 trajectory_class=classify_trajectory_direction(code, percent),
                 risk_direction=classify_risk_direction(previous_status, current_status)))
     return rows
 
 
-def load_snapshot_population(year: int) -> set[int]:
+def load_snapshot_population(year: int, organization_key=None) -> set[int]:
     rows = (
         db.session.query(FactPersonCheckupSnapshot.person_key)
         .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
-        .filter(DimDate.checkup_year == year)
+        .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
         .distinct()
         .all()
     )
     return {person_key for (person_key,) in rows}
 
 
-def load_year_measure_maps(year: int) -> dict[str, dict[int, float]]:
+def load_year_measure_maps(year: int, organization_key=None) -> dict[str, dict[int, float]]:
     """
     Load one latest value per person and measure for a single year.
 
@@ -197,7 +199,7 @@ def load_year_measure_maps(year: int) -> dict[str, dict[int, float]]:
             FactPersonCheckupSnapshot.bmi,
         )
         .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
-        .filter(DimDate.checkup_year == year)
+        .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
         .order_by(
             FactPersonCheckupSnapshot.person_key.asc(),
             DimDate.checkup_date.desc(),
@@ -219,6 +221,7 @@ def load_year_measure_maps(year: int) -> dict[str, dict[int, float]]:
         .filter(
             DimDate.checkup_year == year,
             DimMeasure.measure_code.in_(MEASURE_CODES),
+            measurement_scope(organization_key),
         )
         .order_by(
             FactCheckupMeasurement.person_key.asc(),
@@ -552,6 +555,7 @@ def build_concern_signals(
 def build_data_caveats(
     cross_sectional_comparison: list[dict],
     matched_cohort_comparison: list[dict],
+    organization_key=None,
 ) -> list[str]:
     caveats: list[str] = []
 
@@ -576,6 +580,8 @@ def build_data_caveats(
             caveats.append("Matched cohort coverage is limited; trajectory interpretation should be cautious.")
             break
 
+    if organization_key is not None:
+        return deduplicate_strings(caveats)
     quality_rows = (
         FactDataQuality.query.filter(FactDataQuality.warning_level.in_(["caution", "high_risk"]))
         .order_by(FactDataQuality.warning_level.desc(), FactDataQuality.check_type.asc())
