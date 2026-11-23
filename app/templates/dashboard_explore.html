@@ -25,6 +25,14 @@
 {% set campus_unknown = 'ไม่ระบุวิทยาเขต' if is_thai else 'Campus unspecified' %}
 {% set is_bmi = exploration.metric == 'BMI' %}
 {% set rate_labels = explore_copy.bmi_stages if is_bmi else explore_copy %}
+{% set show_stacked_outcomes = is_bmi and exploration.dimension == 'department' %}
+{% set bmi_outcome_colors = {
+  'persistent_normal_pct': '#2563b8',
+  'improving_pct': '#008a85',
+  'persistent_borderline_pct': '#e6ac13',
+  'deteriorating_pct': '#d35c16',
+  'persistent_abnormal_pct': '#b72243'
+} %}
 {% include "dashboard/_exploration_brief.html" %}
 
 <section class="mb-5">
@@ -77,10 +85,13 @@
       {% if exploration.dimension == 'department' %}
       {% include "dashboard/_organization_patterns.html" %}
       {% endif %}
+      {% if exploration.age_chart %}
+      {% include "dashboard/_bmi_age_chart.html" %}
+      {% endif %}
       <div class="table-container">
         {% set patterns = [
           ('improving_pct', 'improving'),
-          ('unchanged_pct', none),
+          ('persistent_normal_pct', 'stable-normal'),
           ('deteriorating_pct', 'deteriorating')
         ] if is_bmi else [
           ('persistent_abnormal_pct', 'persistent-abnormal'),
@@ -97,15 +108,29 @@
             <tr>
               <th scope="col">{{ exploration.dimension_label }}</th>
               <th scope="col">{{ explore_copy.matched_employees }}</th>
+              {% if show_stacked_outcomes %}
+              <th scope="col">{{ 'สัดส่วนผลลัพธ์ BMI' if is_thai else 'BMI outcome mix' }}</th>
+              {% endif %}
               {% for key, icon in patterns %}
               <th scope="col">
                 <span class="explore-rate-heading">
-                  {% if icon %}<img src="{{ url_for('static', filename='archetypes/' ~ icon ~ '.svg') }}" width="28" height="28" alt="">{% endif %}
+                  {% if show_stacked_outcomes %}
+                  <span class="explore-table-outcome-swatch" style="background-color: {{ bmi_outcome_colors[key] }}" aria-hidden="true"></span>
+                  {% elif icon %}<img src="{{ url_for('static', filename='archetypes/' ~ icon ~ '.svg') }}" width="28" height="28" alt="">{% endif %}
                   {{ rate_labels[key] }}
                 </span>
               </th>
               {% endfor %}
-              {% if is_bmi %}<th scope="col">{{ rate_labels.persistent_abnormal_pct }}</th>{% endif %}
+              {% if is_bmi %}
+              {% for key in ('persistent_borderline_pct', 'persistent_abnormal_pct') %}
+              <th scope="col">
+                <span class="explore-rate-heading">
+                  {% if show_stacked_outcomes %}<span class="explore-table-outcome-swatch" style="background-color: {{ bmi_outcome_colors[key] }}" aria-hidden="true"></span>{% endif %}
+                  {{ rate_labels[key] }}
+                </span>
+              </th>
+              {% endfor %}
+              {% endif %}
             </tr>
           </thead>
           <tbody>
@@ -114,10 +139,23 @@
               <th scope="row">
                 {{ row.group }}
                 {% if exploration.dimension == 'department' %}
+                <a class="explore-table-cluster-badge" href="#explore-cluster-{{ row.cluster_number }}">{{ ('กลุ่ม %s' if is_thai else 'Cluster %s') | format(row.cluster_number) }}</a>
                 <small class="explore-campus">{{ campus_label ~ ' · ' ~ (row.campuses | join(', ')) if row.campuses else campus_unknown }}</small>
                 {% endif %}
               </th>
               <td>{{ row.paired_n }}</td>
+              {% if show_stacked_outcomes %}
+              <td>
+                <div class="explore-outcome-stack" aria-hidden="true">
+                  {% for key, color in bmi_outcome_colors.items() %}
+                  {% if row.outcome_counts[key] %}
+                  <span style="--outcome-count: {{ row.outcome_counts[key] }}; background-color: {{ color }}"
+                        title="{{ rate_labels[key] }} · {{ '%.1f' | format(row[key]) }}%"></span>
+                  {% endif %}
+                  {% endfor %}
+                </div>
+              </td>
+              {% endif %}
               {% for key, icon in patterns %}
               {% set rate = row[key] %}
               <td>
@@ -126,13 +164,14 @@
                   {% if rate > 0 and rate == maxima[key] %}
                   <span class="explore-rate-highest">{{ explore_copy.highest_rate }}</span>
                   {% endif %}
-                  <span class="explore-rate-track" aria-hidden="true">
+                  {% if not show_stacked_outcomes %}<span class="explore-rate-track" aria-hidden="true">
                     <span style="width: {{ rate }}%"></span>
-                  </span>
+                  </span>{% endif %}
                 </div>
               </td>
               {% endfor %}
               {% if is_bmi %}
+              <td>{{ "%.1f"|format(row.persistent_borderline_pct) }}%</td>
               <td>{{ "%.1f"|format(row.persistent_abnormal_pct) }}%</td>
               {% endif %}
             </tr>
@@ -156,4 +195,11 @@
 {% block extra_scripts %}
 {% include "dashboard/_htmx.html" %}
 <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+{% if exploration.available and exploration.dimension == 'department' %}
+<script defer src="{{ url_for('static', filename='explore-cluster-tooltip.js') }}"></script>
+{% endif %}
+{% if exploration.age_chart and exploration.age_chart.max_total %}
+{% include "dashboard/_vega.html" %}
+<script defer src="{{ url_for('static', filename='explore-age-chart.js') }}"></script>
+{% endif %}
 {% endblock %}

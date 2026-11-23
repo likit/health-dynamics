@@ -1,0 +1,52 @@
+{% set chart = exploration.age_chart %}
+<section class="explore-age-chart mb-5" aria-labelledby="bmi-age-chart-title">
+  <h3 id="bmi-age-chart-title" class="title is-5 mb-2">{{ 'จำนวนสะสมของผู้ที่มี BMI ผิดปกติ แยกตามอายุและปี' if is_thai else 'Cumulative count of participants with abnormal BMI, by age and year' }}</h3>
+  <p class="table-caption mb-3">{{ 'ใช้กลุ่มผู้มีผล BMI ทั้งสองปี แล้วนับผู้ที่ผิดปกติแยกในแต่ละปี โดยใช้อายุในปีนั้นและสะสมทีละช่วง 5 ปี ผู้ที่ไม่มีข้อมูลอายุในปีนั้นไม่รวมในกราฟ' if is_thai else 'Uses the same group with BMI results in both years. Each year counts abnormal results separately, using age in that year and accumulating in five-year bands. People without a recorded age for that year are excluded.' }}</p>
+  <p class="table-caption mb-3">{{ 'กลุ่มผิดปกติรวมผู้ที่น้ำหนักต่ำกว่าเกณฑ์ (BMI < 18.5) และผู้ที่อยู่ในเกณฑ์โรคอ้วน (BMI ≥ 25)' if is_thai else 'Abnormal BMI includes underweight (BMI < 18.5) and both obesity categories (BMI ≥ 25).' }}</p>
+  {% if chart.max_total %}
+    <div class="explore-age-slider mb-3" data-age-controls hidden>
+      <label for="bmi-age-limit">{{ 'อายุสูงสุดที่แสดง' if is_thai else 'Maximum age shown' }}</label>
+      <input id="bmi-age-limit" type="range" min="{{ chart.bands[0].upper }}"
+             max="{{ chart.bands[-1].upper }}" step="5" value="{{ chart.bands[-1].upper }}">
+      <output for="bmi-age-limit" data-age-limit>{{ chart.bands[-1].upper }}</output>
+    </div>
+    <div data-age-line-chart></div>
+    <script type="application/json" data-age-chart-data>{{ chart | tojson }}</script>
+    <details data-age-details class="mt-3" open>
+      <summary>{{ 'ดูจำนวนรายช่วงอายุ' if is_thai else 'View counts by age band' }}</summary>
+    <div class="table-container mt-2">
+      <table class="table is-fullwidth explore-age-bands">
+        <thead>
+          <tr>
+            <th scope="col">{{ 'ช่วงอายุ' if is_thai else 'Age band' }}</th>
+            <th scope="col">{{ 'จำนวนคนในช่วงอายุ' if is_thai else 'People in band' }}</th>
+            <th scope="col">{{ 'จำนวนคนสะสม' if is_thai else 'Cumulative people' }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for band in chart.bands %}
+          <tr data-age-upper="{{ band.upper }}">
+            <th scope="row">{{ band.start }}–{{ band.upper }}</th>
+            <td>
+              {% for point in band.series %}
+              <div><span class="has-text-grey">{{ point.year }}</span> · {{ point.count if point.count is not none else '—' }}</div>
+              {% endfor %}
+            </td>
+            <td>
+              {% for point in band.series %}
+              <div><span class="has-text-grey">{{ point.year }}</span> · <strong>{{ point.cumulative }}</strong></div>
+              {% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    </details>
+    {% if chart.has_suppressed %}
+    <p class="table-caption">{{ 'ช่วงอายุที่มีจำนวนน้อยแสดงด้วยขีดและไม่รวมในยอดสะสม' if is_thai else 'A dash marks a small count that is excluded from the cumulative total.' }}</p>
+    {% endif %}
+  {% else %}
+    <p class="table-caption">{{ 'ไม่มีจำนวนที่แสดงได้สำหรับช่วงอายุ 5 ปีในมุมมองนี้' if is_thai else 'There are no displayable counts for five-year age bands in this view.' }}</p>
+  {% endif %}
+</section>

@@ -33,9 +33,10 @@ from analytics.organization_scope import snapshot_scope, measurement_scope, traj
 from analytics.visual_insights import build_summary_visual_candidates, select_visual_insight
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
-from analytics.risk_rules import HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
+from analytics.risk_rules import BMI_NORMAL_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
 from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements
 from app.models import (
+    DimCampus,
     DimDate,
     DimMeasure,
     DimPerson,
@@ -47,6 +48,7 @@ from app.models import (
     FactPopulationForecast,
     FactHealthTrajectory,
     FactPersonCheckupSnapshot,
+    OrganizationCampusMapping,
 )
 
 main_bp = Blueprint("main", __name__)
@@ -350,6 +352,37 @@ def build_workforce_demographics(year, organization_key, locale, minimum):
         age_rows=age_rows, gender_rows=gender_rows, year=year, minimum_cell_size=minimum)
 
 
+def load_workforce_representation(year, previous, organization_key):
+    rows = (
+        db.session.query(DimDate.checkup_year, DimOrganization.organization_key, DimOrganization.name, DimCampus.name)
+        .select_from(FactPersonCheckupSnapshot)
+        .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
+        .outerjoin(DimOrganization, FactPersonCheckupSnapshot.organization_key == DimOrganization.organization_key)
+        .outerjoin(DimCampus, FactPersonCheckupSnapshot.campus_key == DimCampus.campus_key)
+        .filter(DimDate.checkup_year.in_([year, previous]), snapshot_scope(organization_key))
+        .distinct().all()
+    )
+    mapped = defaultdict(set)
+    missing_campus_keys = {key for _, key, _, campus in rows if key is not None and campus is None}
+    if missing_campus_keys:
+        for key, name in (
+            db.session.query(OrganizationCampusMapping.organization_key, DimCampus.name)
+            .join(DimCampus, OrganizationCampusMapping.campus_key == DimCampus.campus_key)
+            .filter(OrganizationCampusMapping.organization_key.in_(missing_campus_keys))
+        ):
+            mapped[key].add(name)
+    data = []
+    for reporting_year in (previous, year):
+        if reporting_year is None:
+            continue
+        year_rows = [(key, name, campus) for row_year, key, name, campus in rows if row_year == reporting_year]
+        data.append(dict(year=reporting_year,
+            organizations=sorted({name for _, name, _ in year_rows if name}),
+            campuses=sorted({campus for _, _, campus in year_rows if campus}),
+            mapped_campuses=sorted({name for key, _, campus in year_rows if campus is None for name in mapped[key]})))
+    return data
+
+
 @main_bp.route("/dashboard/sections/<section_key>", methods=["GET", "POST"])
 def dashboard_section(section_key):
     if section_key not in DASHBOARD_SECTION_TEMPLATES:
@@ -362,6 +395,7 @@ def dashboard_section(section_key):
     organization_key, locale = selected_organization_key(), get_current_locale()
     if section_key == "executive":
         brief = generate_yoy_brief(locale=locale, include_participation=False)
+        context["workforce_representation"] = load_workforce_representation(year, previous, organization_key)
         context.update(yoy_brief=brief, persisted_executive_brief=load_or_create_executive_brief(
             yoy_brief=brief, organization_id=executive_organization_id(),
             organization_key=organization_key, minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
@@ -441,6 +475,7 @@ def dashboard_explore():
         dimension=request.args.get("dimension", type=str),
         pattern=request.args.get("pattern", type=str),
         locale=locale,
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
     )
     load_brief = request.args.get("brief") == "1"
     if exploration["available"] and not load_brief:
@@ -998,6 +1033,8 @@ def health_concern_severity(measure_code: str, value: float | None, status: str)
     if value is None:
         return 0.0
     rules = THRESHOLD_RULES[measure_code]
+    if measure_code == "BMI" and value < BMI_NORMAL_MIN:
+        return (BMI_NORMAL_MIN - value) / BMI_NORMAL_MIN
     if measure_code in HIGHER_IS_BETTER:
         boundary = rules["borderline_min"] if status == "abnormal" else rules["normal_min"]
         return max((boundary - value) / boundary, 0.0)

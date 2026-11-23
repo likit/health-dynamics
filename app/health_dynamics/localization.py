@@ -202,11 +202,12 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
             "highest_rate": "Highest",
             "bmi_stages": {
                 "improving_pct": "Moved to a lower-risk stage",
-                "unchanged_pct": "Stayed in the same stage",
+                "persistent_normal_pct": "Normal in both years",
+                "persistent_borderline_pct": "Overweight in both years",
                 "deteriorating_pct": "Moved to a higher-risk stage",
                 "persistent_abnormal_pct": "Abnormal in both years",
             },
-            "bmi_overlap_note": "Employees with a classifiable BMI result in both years count once across the three movement columns. Abnormal in both years is a subset of Stayed in the same stage and uses the same denominator.",
+            "bmi_overlap_note": "Normal means BMI 18.5 to below 23. Overweight means BMI 23 to below 25. Each employee with classifiable BMI results in both years is counted in one column. Percentages may differ slightly from 100% due to rounding.",
             "back_to_dashboard": "Back to Dashboard",
             "matched_employees": "Matched Employees",
             "persistent_abnormal_pct": "Persistent Abnormal %",
@@ -461,11 +462,12 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
             "highest_rate": "สูงสุด",
             "bmi_stages": {
                 "improving_pct": "ย้ายไปเกณฑ์ที่เสี่ยงน้อยลง",
-                "unchanged_pct": "อยู่ในเกณฑ์เดิม",
+                "persistent_normal_pct": "อยู่ในเกณฑ์ปกติทั้งสองปี",
+                "persistent_borderline_pct": "อยู่ในเกณฑ์เสี่ยงทั้งสองปี",
                 "deteriorating_pct": "ย้ายไปเกณฑ์ที่เสี่ยงมากขึ้น",
                 "persistent_abnormal_pct": "ผิดปกติทั้งสองปี",
             },
-            "bmi_overlap_note": "พนักงานที่จัดเกณฑ์ BMI ได้ทั้งสองปีจะถูกนับคนละครั้งในสามคอลัมน์การเปลี่ยนเกณฑ์ ส่วนผู้ที่ผิดปกติทั้งสองปีเป็นส่วนหนึ่งของกลุ่มที่อยู่ในเกณฑ์เดิม โดยทุกคอลัมน์ใช้จำนวนพนักงานฐานเดียวกัน",
+            "bmi_overlap_note": "เกณฑ์ปกติคือ BMI ตั้งแต่ 18.5 ถึงต่ำกว่า 23 และเกณฑ์เสี่ยง (น้ำหนักเกิน) คือตั้งแต่ 23 ถึงต่ำกว่า 25 พนักงานที่จัดเกณฑ์ BMI ได้ทั้งสองปีจะถูกนับคนละครั้ง ผลรวมร้อยละอาจต่างจาก 100% เล็กน้อยจากการปัดเศษ",
             "back_to_dashboard": "กลับไปแดชบอร์ด",
             "matched_employees": "พนักงานที่มีผลตรวจทั้งสองปี",
             "persistent_abnormal_pct": "เปอร์เซ็นต์ความผิดปกติต่อเนื่อง",
@@ -830,7 +832,8 @@ def build_explore_copy(*, locale: str | None = None) -> dict[str, Any]:
         "highest_rate": translate("explore.highest_rate", locale=active_locale),
         "bmi_stages": {
             key: translate(f"explore.bmi_stages.{key}", locale=active_locale)
-            for key in ("improving_pct", "unchanged_pct", "deteriorating_pct", "persistent_abnormal_pct")
+            for key in ("improving_pct", "persistent_normal_pct", "deteriorating_pct",
+                        "persistent_borderline_pct", "persistent_abnormal_pct")
         },
         "bmi_overlap_note": translate("explore.bmi_overlap_note", locale=active_locale),
         "back_to_dashboard": translate("explore.back_to_dashboard", locale=active_locale),

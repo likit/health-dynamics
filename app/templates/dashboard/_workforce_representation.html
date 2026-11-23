@@ -1,0 +1,30 @@
+<section class="box section-card" aria-labelledby="workforce-representation-title">
+  <h2 id="workforce-representation-title" class="title is-5 mb-2">{{ 'ส่วนงานและวิทยาเขตที่มีข้อมูล' if current_locale == 'th' else 'Organizations and campuses represented' }}</h2>
+  <div class="columns mt-1">
+    {% for coverage in workforce_representation %}
+    <div class="column">
+      <h3 class="title is-6 mb-2">{{ coverage.year }}</h3>
+      {% if coverage.year == 2026 %}
+      <p class="has-text-warning-dark is-size-7 mb-2">{{ 'ข้อมูลบางส่วนถึงวันที่ 1 ตุลาคม และยังไม่ครอบคลุมทุกส่วนงาน' if current_locale == 'th' else 'Partial extract through October 1. Some organizations are still missing.' }}</p>
+      {% endif %}
+      <p class="mb-1">{{ coverage.organizations | length }} {{ 'ส่วนงานที่มีบันทึกการตรวจ' if current_locale == 'th' else 'organizations with checkup records' }}</p>
+      {% if coverage.organizations %}
+      <details class="is-size-7 mb-2">
+        <summary>{{ 'ดูรายชื่อส่วนงาน' if current_locale == 'th' else 'View organizations' }}</summary>
+        <ul>{% for name in coverage.organizations %}<li>{{ name }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+      {% if coverage.campuses %}
+      <p class="is-size-7 mb-1"><strong>{{ 'วิทยาเขตที่บันทึกในผลตรวจ' if current_locale == 'th' else 'Campuses recorded at checkup' }}</strong> · {{ coverage.campuses | join(', ') }}</p>
+      {% endif %}
+      {% if coverage.mapped_campuses %}
+      <p class="is-size-7 mb-1"><strong>{{ 'วิทยาเขตตามทะเบียนส่วนงาน' if current_locale == 'th' else 'Campuses listed in the organization directory' }}</strong> · {{ coverage.mapped_campuses | join(', ') }}</p>
+      {% endif %}
+      {% if not coverage.campuses and not coverage.mapped_campuses %}
+      <p class="is-size-7 has-text-grey">{{ 'ไม่พบข้อมูลวิทยาเขต' if current_locale == 'th' else 'Campus information unavailable.' }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="is-size-7 has-text-grey">{{ 'ข้อมูลนี้แสดงส่วนงานที่พบในบันทึกการตรวจ การคำนวณอัตราเข้ารับการตรวจต้องใช้จำนวนบุคลากรที่มีสิทธิตรวจทั้งหมด' if current_locale == 'th' else 'This shows representation in checkup records. Calculating screening coverage requires the total number of eligible employees.' }}</p>
+</section>

@@ -20,7 +20,14 @@
 
 
 
-          <h3 class="title is-5 mb-1">{{ dashboard_copy.brief.recommended_next_exploration }}</h3>
+          {% set follow_up = persisted_executive_brief.exploration_actions | selectattr('dimension', 'equalto', 'department') | first | default(none) %}
+          <h3 class="title is-5 mb-1">{{ 'เรื่องที่ควรติดตาม' if current_locale == 'th' else 'Leadership follow-up' }}</h3>
+          {% if follow_up %}
+          <p class="mb-2">
+            <strong>{{ metric_label(follow_up.metric) }} · {{ follow_up.pattern_label }}</strong>
+            · {{ selected_organization.name if selected_organization else ('ทุกส่วนงานในขอบเขตข้อมูล' if current_locale == 'th' else 'All organizations represented in this view') }}
+          </p>
+          {% endif %}
         </div>
 
         <div class="buttons">
@@ -64,8 +71,8 @@
   </div>
 </section>
 
-{% if persisted_executive_brief.available %}
 <div id="dashboard-cohort" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
+  {% if yoy_brief.population_summary %}
           <div class="brief-stats mb-4">
             <div class="brief-stat" data-signal="01">
               <span class="brief-stat-value">{{ yoy_brief.population_summary.matched_person_count }}</span>
@@ -80,12 +87,13 @@
               <span class="brief-stat-label">{{ dashboard_copy.brief.previous_person_count }}</span>
             </div>
           </div>
-
+  {% endif %}
+  {% include "dashboard/_workforce_representation.html" %}
 </div>
+{% if persisted_executive_brief.available %}
 <div id="dashboard-brief-visual" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
 {% include "_visual_insight_card.html" %}
 </div>
 {% else %}
-<div id="dashboard-cohort" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}><p class="has-text-grey">{{ dashboard_copy.brief.no_data }}</p></div>
 <div id="dashboard-brief-visual" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}></div>
 {% endif %}

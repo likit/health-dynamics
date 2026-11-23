@@ -1,29 +1,141 @@
+{% macro outcome_list(rates, stages) %}
+  <ul class="explore-cluster-tooltip-outcomes">
+    {% for key, color in stages %}
+    <li>
+      <span class="explore-cluster-tooltip-swatch" style="background-color: {{ color }}" aria-hidden="true"></span>
+      <span>{{ rate_labels[key] }}</span>
+      <span>{{ '%.1f' | format(rates[key]) }}%</span>
+    </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
 <section class="mb-5" aria-labelledby="explore-patterns-title">
   <h3 id="explore-patterns-title" class="title is-5 mb-2">{{ 'กลุ่มส่วนงานที่มีรูปแบบคล้ายกัน' if is_thai else 'Organizations with similar patterns' }}</h3>
+  {% if is_bmi %}
+  <p class="table-caption mb-3">{{ ('เริ่มจากจัดกลุ่มส่วนงานที่มีรูปแบบใกล้กัน แล้วรวมกลุ่มที่สัดส่วนรวมของผลลัพธ์ BMI ทั้งห้าต่างกันไม่เกิน %s จุดเปอร์เซ็นต์ในแต่ละผลลัพธ์' if is_thai else 'Organizations with similar patterns are grouped first. Groups are then combined if their pooled BMI percentages differ by at most %s percentage points on each of the five outcomes.') | format(exploration.bmi_cluster_merge_limit) }}</p>
+  {% else %}
   <p class="table-caption mb-3">{{ ('ภายในแต่ละวงใหญ่ อัตราของส่วนงานต่างกันไม่เกิน %s จุดเปอร์เซ็นต์ในแต่ละตัวชี้วัด เลือกวงเล็กเพื่อดูอัตราในตาราง' if is_thai else 'Within each large circle, organizations differ by at most %s percentage points on each of the three measures. Select a smaller circle to see its rates in the table.') | format(exploration.pattern_gap_limit) }}</p>
+  {% endif %}
+  <p class="table-caption mb-3">{{ ('พื้นที่วงกลมแปรตามจำนวนพนักงานที่อยู่ในเกณฑ์เสี่ยงหรือผิดปกติในปี %s เฉพาะผู้มีผลตรวจทั้งสองปี วงกลมโปร่งหมายถึงไม่มีผู้เข้าเกณฑ์' if is_thai else 'Circle area scales with the number of matched staff whose results were at risk or abnormal in %s. A hollow marker indicates zero.') | format(exploration.year) }}</p>
+  {% set stages = bmi_outcome_colors.items() | list %}
+  {% set cluster_stages = stages if is_bmi else [
+    ('improving_pct', '#16735b'), ('deteriorating_pct', '#c3673d'), ('persistent_abnormal_pct', '#a0445c')
+  ] %}
+  {% if is_bmi %}
+  <div class="explore-cluster-comparison mb-4">
+    <h4 class="title is-6 mb-2">{{ 'เปรียบเทียบผลลัพธ์ระหว่างกลุ่ม' if is_thai else 'Compare cluster outcomes' }}</h4>
+    <p class="table-caption mb-2">{{ 'แต่ละแท่งแสดงสัดส่วนรวมของกลุ่ม พร้อมผลลัพธ์ที่ต่างจากภาพรวมมากที่สุดและช่วงร้อยละของส่วนงานในกลุ่ม' if is_thai else 'Each bar shows the cluster’s outcome mix. The last column shows its largest difference from the overall view and the range across its organizations.' }}</p>
+    <ul class="explore-comparison-key" aria-label="{{ 'สีของผลลัพธ์' if is_thai else 'Outcome colors' }}">
+      {% for key, color in stages %}
+      <li><span class="explore-cluster-tooltip-swatch" style="background-color: {{ color }}" aria-hidden="true"></span> {{ rate_labels[key] }}</li>
+      {% endfor %}
+    </ul>
+    <div class="table-container">
+      <table class="table is-fullwidth explore-cluster-comparison-table">
+        <thead><tr>
+          <th scope="col">{{ 'กลุ่ม' if is_thai else 'Cluster' }}</th>
+          <th scope="col">{{ 'สัดส่วนผลลัพธ์ BMI' if is_thai else 'BMI outcome mix' }}</th>
+          <th scope="col">{{ 'ผลลัพธ์ที่ต่างจากภาพรวมมากที่สุด' if is_thai else 'Largest difference from overall' }}</th>
+        </tr></thead>
+        <tbody>
+          {% for cluster in exploration.pattern_groups %}
+          {% set key = cluster.standout_outcome %}
+          {% set low, high = cluster.outcome_ranges[key] %}
+          <tr>
+            <th scope="row">
+              <a href="#explore-cluster-{{ loop.index }}">{{ ('กลุ่ม %s' if is_thai else 'Cluster %s') | format(loop.index) }}</a>
+              <small>{{ cluster.members | length }} {{ 'ส่วนงาน' if is_thai else 'organizations' }}</small>
+            </th>
+            <td>
+              {% set breakdown %}{% for outcome, _ in stages %}{{ rate_labels[outcome] }} {{ '%.1f' | format(cluster.outcome_rates[outcome]) }}%{% if not loop.last %} · {% endif %}{% endfor %}{% endset %}
+              <div class="explore-outcome-stack" role="img" aria-label="{{ breakdown }}">
+                {% for outcome, color in stages %}
+                {% if cluster.outcome_counts[outcome] %}
+                <span style="--outcome-count: {{ cluster.outcome_counts[outcome] }}; background-color: {{ color }}"
+                      title="{{ rate_labels[outcome] }} · {{ '%.1f' | format(cluster.outcome_rates[outcome]) }}%"></span>
+                {% endif %}
+                {% endfor %}
+              </div>
+            </td>
+            <td>
+              {% if cluster.standout_difference %}
+              <strong>{{ rate_labels[key] }} · {{ '%+.1f' | format(cluster.standout_difference) }} {{ 'จุดเปอร์เซ็นต์' if is_thai else 'percentage points' }}</strong>
+              <small>{{ 'ช่วงในกลุ่ม' if is_thai else 'Within-cluster range' }} · {{ '%.1f' | format(low) }}{% if low != high %}–{{ '%.1f' | format(high) }}{% endif %}%</small>
+              {% else %}
+              {{ 'ใกล้เคียงกับภาพรวม' if is_thai else 'Matches the overall view' }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+  <p class="table-caption mb-3">{{ 'ชี้ที่พื้นที่ว่างในวงใหญ่เพื่อดูผลรวมของกลุ่ม' if is_thai else 'Hover over the space inside a large circle to see combined outcomes.' }}</p>
+  {% set largest_diameter = exploration.pattern_groups | map(attribute='diameter') | max %}
   <div class="explore-pattern-groups">
     {% for cluster in exploration.pattern_groups %}
-    <figure class="explore-pattern-group" style="--cluster-width: {{ cluster.diameter }}px">
-      <figcaption>
-        {% for key, (low, high) in cluster.ranges.items() %}
-        <span class="explore-pattern-tag">
-          {{ rate_labels[key] }}
-          {{ '%.1f' | format(low) }}{% if low != high %}–{{ '%.1f' | format(high) }}{% endif %}%
-        </span>
-        {% endfor %}
-        <span class="explore-pattern-count">({{ cluster.members | length }})</span>
-      </figcaption>
-      <ul class="explore-cluster" style="--member-size: {{ cluster.member_size }}%">
-        {% for index, row, x, y in cluster.members %}
+    {% set cluster_id = 'explore-cluster-outcomes-' ~ loop.index %}
+    {% set cluster_label = ('ผลรวมกลุ่ม %s' if is_thai else 'Cluster %s outcomes') | format(loop.index) %}
+    <figure class="explore-pattern-group" style="--cluster-width: min({{ '%.2f' | format(cluster.diameter) }}px, {{ '%.4f' | format(100 * cluster.diameter / largest_diameter) }}cqw)">
+      <figcaption class="explore-cluster-label">{{ ('กลุ่ม %s' if is_thai else 'Cluster %s') | format(loop.index) }}</figcaption>
+      <ul id="explore-cluster-{{ loop.index }}" class="explore-cluster" tabindex="0" aria-label="{{ cluster_label }}" aria-describedby="{{ cluster_id }}">
+        {% for index, row, x, y, size in cluster.members %}
         {% set campus = (row.campuses | join(', ')) if row.campuses else campus_unknown %}
-        <li class="explore-cluster-member" style="left: {{ x }}%; top: {{ y }}%">
-          <a href="#explore-group-{{ index }}" title="{{ row.group }} · {{ campus }}" aria-label="{{ row.group }} · {{ campus }}">
-            <span class="explore-cluster-name">{{ row.group }}</span>
-            <small class="explore-cluster-campus">{{ campus }}</small>
+        {% set donut = namespace(offset=0, stops=[]) %}
+        {% if is_bmi %}
+          {% set total = row.improving_pct + row.persistent_normal_pct + row.persistent_borderline_pct + row.deteriorating_pct + row.persistent_abnormal_pct %}
+          {% for key, color in stages %}
+            {% set end = 100 if loop.last else donut.offset + 100 * row[key] / total %}
+            {% set donut.stops = donut.stops + [color ~ ' ' ~ (donut.offset | round(4)) ~ '% ' ~ (end | round(4)) ~ '%'] %}
+            {% set donut.offset = end %}
+          {% endfor %}
+        {% endif %}
+        {% set age_label = ('อายุเฉลี่ย %.1f ปี' if is_thai else 'Average age %.1f years') | format(row.average_age) if row.average_age is not none else ('ไม่สามารถแสดงอายุเฉลี่ยได้' if is_thai else 'Average age unavailable') %}
+        <li class="explore-cluster-member{% if not row.at_risk_count %} is-zero-count{% elif is_bmi %} is-stage-donut{% endif %}"
+            style="left: {{ x }}%; top: {{ y }}%; --member-size: {{ size }}%{% if is_bmi %}; --stage-ring: conic-gradient({{ donut.stops | join(', ') }}){% endif %}">
+          <a href="#explore-group-{{ index }}" aria-label="{{ row.group }}" aria-describedby="explore-circle-age-{{ index }}">
+            <small class="explore-cluster-staff">{{ '{:,}'.format(row.at_risk_count) }}</small>
           </a>
+          <div id="explore-circle-age-{{ index }}" class="explore-cluster-tooltip" role="tooltip">
+            <strong class="explore-cluster-tooltip-name">{{ row.group }}</strong>
+            <span>{{ campus }}</span>
+            <span>{{ 'อยู่ในเกณฑ์เสี่ยงหรือผิดปกติ' if is_thai else 'At risk or abnormal' }} {{ exploration.year }} · {{ '%.1f' | format(100 * row.at_risk_count / row.paired_n) }}% ({{ '{:,}'.format(row.at_risk_count) }})</span>
+            <span>{{ 'พนักงานที่มีผลตรวจทั้งสองปี' if is_thai else 'Staff with results in both years' }} · {{ '{:,}'.format(row.paired_n) }}</span>
+            <span>{{ age_label }}</span>
+            {% if is_bmi %}
+            {{ outcome_list(row, stages) }}
+            {% endif %}
+          </div>
         </li>
         {% endfor %}
       </ul>
+      <div id="{{ cluster_id }}" class="explore-cluster-tooltip explore-cluster-summary-tooltip" role="tooltip">
+        <strong class="explore-cluster-tooltip-name">{{ cluster_label }}</strong>
+        <span>{{ cluster.members | length }} {{ 'ส่วนงาน' if is_thai else 'organizations' }} · {{ '{:,}'.format(cluster.paired_n) }} {{ 'คนที่มีผลตรวจทั้งสองปี' if is_thai else 'staff with results in both years' }}</span>
+        <span>{{ 'อยู่ในเกณฑ์เสี่ยงหรือผิดปกติ' if is_thai else 'At risk or abnormal' }} {{ exploration.year }} · {{ '%.1f' | format(100 * cluster.at_risk_count / cluster.paired_n) }}% ({{ '{:,}'.format(cluster.at_risk_count) }})</span>
+        <table class="explore-cluster-range-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ 'ผลลัพธ์' if is_thai else 'Outcome' }}</th>
+              <th scope="col">{{ 'รวม' if is_thai else 'Pooled' }}</th>
+              <th scope="col">{{ 'ต่ำสุด–สูงสุด' if is_thai else 'Min–max' }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for key, color in cluster_stages %}
+            {% set low, high = cluster.outcome_ranges[key] %}
+            <tr>
+              <th scope="row"><span class="explore-cluster-tooltip-swatch" style="background-color: {{ color }}" aria-hidden="true"></span> {{ rate_labels[key] }}</th>
+              <td>{{ '%.1f' | format(cluster.outcome_rates[key]) }}%</td>
+              <td>{{ '%.1f' | format(low) }}{% if low != high %}–{{ '%.1f' | format(high) }}{% endif %}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <small>{{ 'ช่วงร้อยละคำนวณจากแต่ละส่วนงานในกลุ่ม' if is_thai else 'Ranges compare organizations within this cluster.' }}</small>
+      </div>
     </figure>
     {% endfor %}
   </div>

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from collections import defaultdict
-from math import ceil, hypot, sqrt
+from collections import Counter, defaultdict
+from math import cos, hypot, pi, sin, sqrt
 
 from sqlalchemy.orm import aliased
 
 from app import db
 from analytics.organization_scope import descendant_keys, snapshot_scope
+from analytics.risk_rules import classify_status
+from analytics.trajectory import classify_risk_direction
 from app.health_dynamics.localization import (
     DEFAULT_LOCALE,
     localized_drilldown_label,
@@ -25,11 +27,12 @@ from analytics.yoy_brief import calculate_percentage, load_available_years
 VALID_DIMENSIONS = {"department", "age_group", "sex"}
 VALID_PATTERNS = {"persistent_abnormal", "deteriorating", "improving", "mixed"}
 PATTERN_RATES = ("persistent_abnormal_pct", "deteriorating_pct", "improving_pct")
-BMI_PATTERN_RATES = ("improving_pct", "unchanged_pct", "deteriorating_pct")
+BMI_PATTERN_RATES = ("improving_pct", "persistent_normal_pct", "deteriorating_pct")
 PATTERN_GAP_LIMIT = 10
+BMI_CLUSTER_MERGE_LIMIT = 3
 
 
-def group_similar_organizations(rows: list[dict], rate_keys=PATTERN_RATES) -> list[list[tuple[int, dict]]]:
+def group_similar_organizations(rows: list[dict], rate_keys=PATTERN_RATES, gap_limit=PATTERN_GAP_LIMIT) -> list[list[tuple[int, dict]]]:
     """Merge the closest groups while keeping every rate's spread within the limit."""
     groups = [[(index, row)] for index, row in enumerate(rows, start=1)]
     while True:
@@ -38,10 +41,10 @@ def group_similar_organizations(rows: list[dict], rate_keys=PATTERN_RATES) -> li
             for right in range(left + 1, len(groups)):
                 combined = group + groups[right]
                 spread = max(
-                    round(max(row[key] for _, row in combined) - min(row[key] for _, row in combined), 1)
+                    round(max(row[key] for _, row in combined) - min(row[key] for _, row in combined), 8)
                     for key in rate_keys
                 )
-                if spread <= PATTERN_GAP_LIMIT and (best is None or spread < best[0]):
+                if spread <= gap_limit and (best is None or spread < best[0]):
                     best = (spread, left, right)
         if best is None:
             return sorted(groups, key=lambda group: (-len(group), group[0][0]))
@@ -49,26 +52,66 @@ def group_similar_organizations(rows: list[dict], rate_keys=PATTERN_RATES) -> li
         groups[left].extend(groups.pop(right))
 
 
-def pack_organization_circles(members: list[tuple[int, dict]]) -> dict:
-    """Place equal-size circles on a hexagonal grid inside a circular boundary."""
-    reach = ceil(sqrt(len(members)))
-    candidates = [
-        (column + (row % 2) / 2, row * sqrt(3) / 2)
-        for row in range(-reach, reach + 1)
-        for column in range(-reach, reach + 1)
+def merge_similar_bmi_clusters(groups):
+    profiles = []
+    for members in groups:
+        matched = sum(row["paired_n"] for _, row in members)
+        counts = Counter()
+        for _, row in members:
+            counts.update(row["outcome_counts"])
+        profiles.append({
+            "members": members,
+            **{key: calculate_percentage(count, matched) for key, count in counts.items()},
+        })
+    outcome_keys = tuple(key for key in profiles[0] if key != "members")
+    merged = [
+        [member for _, profile in similar for member in profile["members"]]
+        for similar in group_similar_organizations(profiles, outcome_keys, BMI_CLUSTER_MERGE_LIMIT)
     ]
-    positions = sorted(candidates, key=lambda point: hypot(*point))[:len(members)]
-    xs, ys = zip(*positions)
-    center_x = (min(xs) + max(xs)) / 2
-    center_y = (min(ys) + max(ys)) / 2
-    offsets = [(x - center_x, y - center_y) for x, y in positions]
-    radius = max(hypot(x, y) for x, y in offsets) + .56
+    return sorted(merged, key=lambda group: (-len(group), min(index for index, _ in group)))
+
+
+def pack_organization_circles(members: list[tuple[int, dict]]) -> dict:
+    """Pack circles sized by reporting-year abnormal or at-risk staff counts."""
+    directions = [(cos(step * pi / 12), sin(step * pi / 12)) for step in range(24)]
+    circles = []
+    for index, row in sorted(members, key=lambda member: (-member[1]["at_risk_count"], member[0])):
+        count = row["at_risk_count"]
+        member_radius = 4 * sqrt(count) if count else 3
+        candidates = [
+            (x + dx * (radius + member_radius + 4), y + dy * (radius + member_radius + 4))
+            for _, _, x, y, radius in circles
+            for dx, dy in directions
+        ] or [(0, 0)]
+        x, y = min(
+            ((x, y) for x, y in candidates if all(
+                hypot(x - px, y - py) >= radius + member_radius + 3
+                for _, _, px, py, radius in circles
+            )),
+            key=lambda point: hypot(*point),
+        )
+        circles.append((index, row, x, y, member_radius))
+    center_x = (min(x - r for _, _, x, y, r in circles) + max(x + r for _, _, x, y, r in circles)) / 2
+    center_y = (min(y - r for _, _, x, y, r in circles) + max(y + r for _, _, x, y, r in circles)) / 2
+    radius = max(hypot(x - center_x, y - center_y) + r for _, _, x, y, r in circles) + 5
+    matched = sum(row["paired_n"] for _, row in members)
+    outcomes = Counter()
+    for _, row in members:
+        outcomes.update(row["outcome_counts"])
     return {
-        "diameter": round(radius * 200),
-        "member_size": round(44 / radius, 3),
+        "diameter": radius * 2,
+        "paired_n": matched,
+        "at_risk_count": sum(row["at_risk_count"] for _, row in members),
+        "outcome_rates": {key: calculate_percentage(count, matched) for key, count in outcomes.items()},
+        "outcome_counts": outcomes,
+        "outcome_ranges": {
+            key: (min(row[key] for _, row in members), max(row[key] for _, row in members))
+            for key in outcomes
+        },
         "members": [
-            (index, row, round(50 + x * 50 / radius, 3), round(50 + y * 50 / radius, 3))
-            for (index, row), (x, y) in zip(members, offsets)
+            (index, row, round(50 + (x - center_x) * 50 / radius, 4),
+             round(50 + (y - center_y) * 50 / radius, 4), round(r * 100 / radius, 4))
+            for index, row, x, y, r in circles
         ],
     }
 
@@ -133,6 +176,7 @@ def build_exploration_context(
     locale: str = DEFAULT_LOCALE,
     previous_year: int | None = None,
     organization_key: int | None = None,
+    minimum_cell_size: int = 5,
 ) -> dict:
     active_locale = normalize_locale(locale)
     if year is None or not metric or not dimension:
@@ -176,6 +220,10 @@ def build_exploration_context(
     if selected_pair or organization_key is not None:
         from analytics.yoy_brief import load_selected_year_movements
         endpoint_rows = [row for row in load_selected_year_movements(previous_year, year, organization_key=organization_key) if row["measure_code"] == metric]
+    show_age_chart = metric == "BMI" and dimension == "age_group" and pattern == "persistent_abnormal"
+    ages = load_ages_for_year(year, organization_key=organization_key) if dimension in {"age_group", "department"} else None
+    if show_age_chart and endpoint_rows is None:
+        endpoint_rows = load_trajectory_dimension_rows(year=year, previous_year=previous_year, metric=metric)
     grouped_results = load_grouped_exploration_results(
         year=year,
         previous_year=previous_year,
@@ -184,6 +232,8 @@ def build_exploration_context(
         locale=active_locale,
         trajectory_rows=endpoint_rows,
         organization_key=organization_key,
+        ages=ages,
+        minimum_cell_size=minimum_cell_size,
     )
     if not grouped_results:
         return {
@@ -219,6 +269,25 @@ def build_exploration_context(
     dimension_label = localized_drilldown_label(dimension, locale=active_locale)
     pattern_label = localized_pattern_label(pattern, locale=active_locale)
     rate_keys = BMI_PATTERN_RATES if metric == "BMI" else PATTERN_RATES
+    pattern_groups = []
+    if dimension == "department":
+        groups = group_similar_organizations(grouped_results, rate_keys)
+        if metric == "BMI":
+            groups = merge_similar_bmi_clusters(groups)
+        pattern_groups = [pack_organization_circles(members) for members in groups]
+        for number, cluster in enumerate(pattern_groups, start=1):
+            for _, row, *_ in cluster["members"]:
+                row["cluster_number"] = number
+        if metric == "BMI":
+            overall_counts = Counter()
+            for cluster in pattern_groups:
+                overall_counts.update(cluster["outcome_counts"])
+            overall_rates = {key: calculate_percentage(count, total_matched) for key, count in overall_counts.items()}
+            for cluster in pattern_groups:
+                differences = {key: round(rate - overall_rates[key], 1) for key, rate in cluster["outcome_rates"].items()}
+                key = max(differences, key=lambda outcome: abs(differences[outcome]))
+                cluster["standout_outcome"] = key
+                cluster["standout_difference"] = differences[key]
 
     return {
         "available": True,
@@ -249,18 +318,53 @@ def build_exploration_context(
             "total_matched_employees": total_matched,
         },
         "results": grouped_results,
-        "pattern_groups": [
-            {
-                **pack_organization_circles(members),
-                "ranges": {
-                    key: (min(row[key] for _, row in members), max(row[key] for _, row in members))
-                    for key in rate_keys
-                },
-            }
-            for members in group_similar_organizations(grouped_results, rate_keys)
-        ] if dimension == "department" else [],
+        "pattern_groups": pattern_groups,
         "pattern_gap_limit": PATTERN_GAP_LIMIT,
+        "bmi_cluster_merge_limit": BMI_CLUSTER_MERGE_LIMIT,
+        "age_chart": build_cumulative_age_chart(
+            endpoint_rows,
+            {
+                previous_year: load_ages_for_year(previous_year, organization_key=organization_key),
+                year: ages,
+            },
+            minimum_cell_size,
+        ) if show_age_chart else None,
     }
+
+
+def build_cumulative_age_chart(trajectory_rows, ages_by_year, minimum_cell_size):
+    years = list(ages_by_year)
+    counts = {year: Counter() for year in years}
+    people = set()
+    for row in trajectory_rows:
+        person = row["person_key"]
+        if person in people:
+            continue
+        people.add(person)
+        statuses = row["status_transition"].split("_to_")
+        if any(status not in {"normal", "borderline", "abnormal"} for status in statuses):
+            continue
+        for year, status in zip(years, statuses):
+            age = ages_by_year[year].get(person)
+            if status == "abnormal" and age is not None and age > 0:
+                counts[year][age // 5 * 5] += 1
+    bands = []
+    running = dict.fromkeys(years, 0)
+    has_suppressed = False
+    starts = set().union(*counts.values())
+    if starts:
+        for start in range(min(starts), max(starts) + 1, 5):
+            series = []
+            for year in years:
+                count = counts[year][start]
+                suppressed = 0 < count < minimum_cell_size
+                if suppressed:
+                    has_suppressed = True
+                else:
+                    running[year] += count
+                series.append(dict(year=year, count=None if suppressed else count, cumulative=running[year]))
+            bands.append(dict(start=start, upper=start + 4, series=series))
+    return dict(bands=bands, years=years, max_total=max(running.values()), has_suppressed=has_suppressed)
 
 
 def load_grouped_exploration_results(
@@ -272,6 +376,8 @@ def load_grouped_exploration_results(
     locale: str = DEFAULT_LOCALE,
     trajectory_rows: list[dict] | None = None,
     organization_key=None,
+    ages: dict[int, int | None] | None = None,
+    minimum_cell_size: int = 5,
 ) -> list[dict]:
     if trajectory_rows is None:
         trajectory_rows = load_trajectory_dimension_rows(
@@ -291,9 +397,10 @@ def load_grouped_exploration_results(
         return []
 
     if dimension == "age_group":
-        age_groups = load_age_groups_for_year(year, locale=locale, organization_key=organization_key)
+        if ages is None:
+            ages = load_ages_for_year(year, organization_key=organization_key)
         for row in trajectory_rows:
-            row["group"] = age_groups.get(row["person_key"], localized_text("Unknown", "ไม่ทราบ", locale=locale))
+            row["group"] = classify_age_group(ages.get(row["person_key"]), locale=locale)
     elif dimension == "sex":
         genders = load_genders()
         for row in trajectory_rows:
@@ -311,29 +418,39 @@ def load_grouped_exploration_results(
     for group_name, rows in grouped.items():
         paired_n = len(rows)
         if metric == "BMI":
-            movement_rates = {
-                key: round(calculate_percentage(sum(row["risk_direction"] == direction for row in rows), paired_n), 1)
-                for key, direction in zip(BMI_PATTERN_RATES, ("lower_risk", "unchanged_risk", "higher_risk"))
+            outcome_counts = {
+                key: sum(row["risk_direction"] == direction for row in rows)
+                for key, direction in (("improving_pct", "lower_risk"), ("deteriorating_pct", "higher_risk"))
             }
+            for key, transition in (("persistent_normal_pct", "normal_to_normal"),
+                                    ("persistent_borderline_pct", "borderline_to_borderline")):
+                outcome_counts[key] = sum(row["status_transition"] == transition for row in rows)
         else:
-            movement_rates = {
-                key: round(calculate_percentage(sum(row["trajectory_class"] == direction for row in rows), paired_n), 1)
+            outcome_counts = {
+                key: sum(row["trajectory_class"] == direction for row in rows)
                 for key, direction in (("deteriorating_pct", "worsening"), ("improving_pct", "improving"))
             }
-        results.append(
-            {
-                "group": group_name,
-                "paired_n": paired_n,
-                "persistent_abnormal_pct": round(
-                    calculate_percentage(
-                        len([row for row in rows if row["status_transition"] == "abnormal_to_abnormal"]),
-                        paired_n,
-                    ),
-                    1,
-                ),
-                **movement_rates,
-            }
-        )
+        outcome_counts["persistent_abnormal_pct"] = sum(row["status_transition"] == "abnormal_to_abnormal" for row in rows)
+        results.append({
+            "group": group_name,
+            "paired_n": paired_n,
+            **{key: round(calculate_percentage(count, paired_n), 1) for key, count in outcome_counts.items()},
+        })
+        if dimension == "department" and ages is not None:
+            recorded_ages = [
+                ages[person]
+                for person in {row["person_key"] for row in rows}
+                if ages.get(person) is not None and ages[person] > 0
+            ]
+            results[-1]["average_age"] = (
+                sum(recorded_ages) / len(recorded_ages) if len(recorded_ages) >= max(1, minimum_cell_size) else None
+            )
+        if dimension == "department":
+            results[-1]["outcome_counts"] = outcome_counts
+            results[-1]["at_risk_count"] = len({
+                row["person_key"] for row in rows
+                if row["status_transition"].endswith(("_to_borderline", "_to_abnormal"))
+            })
 
     return sorted(
         results,
@@ -350,6 +467,8 @@ def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str
             FactHealthTrajectory.status_transition,
             FactHealthTrajectory.trajectory_class,
             FactHealthTrajectory.risk_direction,
+            FactHealthTrajectory.previous_value,
+            FactHealthTrajectory.current_value,
             DimPerson.department,
         )
         .join(DimMeasure, FactHealthTrajectory.measure_key == DimMeasure.measure_key)
@@ -364,19 +483,25 @@ def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str
         .order_by(to_date.checkup_date.desc(), from_date.checkup_date.desc(), FactHealthTrajectory.trajectory_key.desc())
         .all()
     )
-    return [
-        {
+    result = []
+    for row in rows:
+        transition, risk_direction = row.status_transition, row.risk_direction
+        if metric == "BMI":
+            before = classify_status(metric, row.previous_value)
+            after = classify_status(metric, row.current_value)
+            transition = f"{before}_to_{after}"
+            risk_direction = classify_risk_direction(before, after)
+        result.append({
             "person_key": row.person_key,
-            "status_transition": row.status_transition,
+            "status_transition": transition,
             "trajectory_class": row.trajectory_class,
-            "risk_direction": row.risk_direction,
+            "risk_direction": risk_direction,
             "department": row.department,
-        }
-        for row in rows
-    ]
+        })
+    return result
 
 
-def load_age_groups_for_year(year: int, *, locale: str = DEFAULT_LOCALE, organization_key=None) -> dict[int, str]:
+def load_ages_for_year(year: int, *, organization_key=None) -> dict[int, int | None]:
     rows = (
         db.session.query(
             FactPersonCheckupSnapshot.person_key,
@@ -392,10 +517,10 @@ def load_age_groups_for_year(year: int, *, locale: str = DEFAULT_LOCALE, organiz
         .all()
     )
 
-    age_groups: dict[int, str] = {}
+    ages = {}
     for person_key, age in rows:
-        age_groups.setdefault(person_key, classify_age_group(age, locale=locale))
-    return age_groups
+        ages.setdefault(person_key, age)
+    return ages
 
 
 def load_genders() -> dict[int, str]:

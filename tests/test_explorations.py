@@ -166,13 +166,12 @@ class ExplorationTestCase(unittest.TestCase):
         first_row = exploration["results"][0]
         self.assertEqual(
             set(first_row),
-            {"group", "paired_n", "persistent_abnormal_pct", "deteriorating_pct", "improving_pct", "unchanged_pct"},
+            {"group", "paired_n", "persistent_abnormal_pct", "deteriorating_pct", "improving_pct",
+             "persistent_normal_pct", "persistent_borderline_pct"},
         )
         self.assertEqual(first_row["persistent_abnormal_pct"], 100)
-        self.assertEqual(first_row["unchanged_pct"], 100)
+        self.assertEqual(first_row["persistent_normal_pct"], 0)
         self.assertEqual(first_row["improving_pct"], 0)
-        for row in exploration["results"]:
-            self.assertEqual(row["unchanged_pct"] + row["improving_pct"] + row["deteriorating_pct"], 100)
         self.assertEqual(exploration["summary"]["total_matched_employees"], 3)
 
 

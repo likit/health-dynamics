@@ -6,6 +6,7 @@ from unittest.mock import patch
 from app import create_app, db
 from app.models import DimDate, DimPerson, DimMeasure, FactPersonCheckupSnapshot, FactCheckupMeasurement
 from analytics.health_profile import build_health_profile
+from analytics.risk_rules import classify_bmi_category, classify_status
 
 
 class Config:
@@ -17,6 +18,15 @@ class Config:
 
 
 class HealthProfileTest(unittest.TestCase):
+    def test_bmi_cutoffs_cover_boundaries_and_classify_underweight(self):
+        values = [18, 18.499, 18.5, 22.99, 23, 24.99, 25, 29.99, 30]
+        self.assertEqual([classify_bmi_category(value) for value in values],
+                         ["underweight", "underweight", "healthy_weight", "healthy_weight",
+                          "overweight", "overweight", "obesity_i", "obesity_i", "obesity_ii"])
+        self.assertEqual([classify_status("BMI", value) for value in values],
+                         ["abnormal", "abnormal", "normal", "normal",
+                          "borderline", "borderline", "abnormal", "abnormal", "abnormal"])
+
     def setUp(self):
         self.app = create_app(Config)
         self.ctx = self.app.app_context()
@@ -42,7 +52,7 @@ class HealthProfileTest(unittest.TestCase):
         card = build_health_profile(year=2025, minimum_cell_size=2)
         self.assertEqual((card["total"], card["known"], card["missing"], card["abnormal"]), (8, 6, 2, 2))
         self.assertAlmostEqual(card["abnormal_percent"], 100 / 3)
-        self.assertEqual([row["share"] for row in card["rows"]], [0.25] * 4)
+        self.assertEqual([row["share"] for row in card["rows"]], [0, 0.25, 0.25, 0, 0.25, 0.25])
         spec = json.dumps(card["spec"])
         self.assertNotIn("private-", spec)
         self.assertNotIn("Private name", spec)
