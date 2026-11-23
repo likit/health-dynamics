@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 from app import create_app, db
 from app.health_dynamics.explorations import build_exploration_actions, build_exploration_context
@@ -53,14 +54,14 @@ class ExplorationTestCase(unittest.TestCase):
                 measure_key=1,
                 from_date_key=20250115,
                 to_date_key=20260115,
-                previous_value=30.0,
+                previous_value=34.0,
                 current_value=31.0,
-                delta_value=1.0,
-                percent_change=3.3,
+                delta_value=-3.0,
+                percent_change=-8.8,
                 previous_status="abnormal",
                 current_status="abnormal",
                 status_transition="abnormal_to_abnormal",
-                trajectory_class="stable",
+                trajectory_class="improving",
                 risk_direction="unchanged_risk",
                 interpretation="Persistent abnormal BMI.",
             ),
@@ -125,15 +126,28 @@ class ExplorationTestCase(unittest.TestCase):
         self.assertEqual(actions[1]["label"], "Explore BMI by Age Group")
 
     def test_exploration_route_loads_with_valid_parameters(self) -> None:
-        response = self.client.get(
-            "/dashboard/explore?year=2026&metric=BMI&dimension=department&pattern=persistent_abnormal"
-        )
+        path = "/dashboard/explore?year=2026&metric=BMI&dimension=department&pattern=persistent_abnormal"
+        with patch("app.views.load_or_create_exploration_brief", return_value={
+            "available": True,
+            "key_finding": "Test exploration finding",
+        }) as load_brief:
+            response = self.client.get(path)
+            load_brief.assert_not_called()
+            fragment = self.client.get(path + "&brief=1", headers={"HX-Request": "true"})
+            load_brief.assert_called_once()
+            self.assertTrue(load_brief.call_args.kwargs["exploration"]["available"])
+
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn("BMI Exploration by Department", html)
         self.assertIn("Exploration Brief", html)
+        self.assertIn('hx-trigger="load"', html)
         self.assertIn("Department A", html)
         self.assertIn("Matched Employees", html)
+        self.assertEqual(fragment.status_code, 200)
+        self.assertIn("Test exploration finding", fragment.text)
+        self.assertNotIn('hx-trigger="load"', fragment.text)
+        self.assertNotIn("<html", fragment.text)
 
     def test_exploration_route_handles_invalid_parameters_safely(self) -> None:
         response = self.client.get("/dashboard/explore?year=2026&dimension=department")
@@ -152,8 +166,13 @@ class ExplorationTestCase(unittest.TestCase):
         first_row = exploration["results"][0]
         self.assertEqual(
             set(first_row),
-            {"group", "paired_n", "persistent_abnormal_pct", "deteriorating_pct", "improving_pct"},
+            {"group", "paired_n", "persistent_abnormal_pct", "deteriorating_pct", "improving_pct", "unchanged_pct"},
         )
+        self.assertEqual(first_row["persistent_abnormal_pct"], 100)
+        self.assertEqual(first_row["unchanged_pct"], 100)
+        self.assertEqual(first_row["improving_pct"], 0)
+        for row in exploration["results"]:
+            self.assertEqual(row["unchanged_pct"] + row["improving_pct"] + row["deteriorating_pct"], 100)
         self.assertEqual(exploration["summary"]["total_matched_employees"], 3)
 
 

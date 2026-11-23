@@ -80,3 +80,29 @@ class HealthProfileTest(unittest.TestCase):
         db.session.commit()
         card = build_health_profile(year=2025, minimum_cell_size=1)
         self.assertEqual(card["missing"], 3)
+
+    def test_tg_hdl_ratio_pairs_results_by_person_and_checkup_date(self):
+        day = DimDate.query.filter_by(checkup_year=2025).one()
+        later = DimDate(checkup_year=2025, checkup_date=date(2025, 12, 1))
+        tg = DimMeasure(measure_code="TG", measure_name="TG", unit="mg/dL")
+        hdl = DimMeasure(measure_code="HDL", measure_name="HDL", unit="mg/dL")
+        first, second, unmatched = DimPerson.query.order_by(DimPerson.person_key).limit(3).all()
+        for person, visit, measure, value in [
+            (first, day, tg, 100), (first, day, hdl, 50), (first, later, tg, 300),
+            (second, day, tg, 200), (second, day, hdl, 50),
+            (unmatched, day, tg, 150), (unmatched, later, hdl, 50),
+        ]:
+            db.session.add(FactCheckupMeasurement(person=person, date=visit, measure=measure, value_numeric=value))
+        db.session.commit()
+
+        card = build_health_profile(year=2025, indicator="TG_HDL_RATIO", minimum_cell_size=2)
+        self.assertEqual((card["total"], card["known"]), (8, 2))
+        self.assertEqual((card["lower_quartile"], card["median"], card["upper_quartile"]), (2.5, 3, 3.5))
+        hidden = build_health_profile(year=2025, indicator="TG_HDL_RATIO", minimum_cell_size=3)
+        self.assertTrue(hidden["suppressed"])
+        self.assertNotIn("median", hidden)
+        response = self.client.get("/dashboard/health-profile?year=2025&indicator=TG_HDL_RATIO&lang=en")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("2.50–3.50", response.text)
+        self.assertIn("All records are treated as fasting", response.text)
+        self.assertNotIn("Abnormal results", response.text)

@@ -49,7 +49,7 @@ class DashboardModulesTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn('data-section-state="loading"', html)
                 self.assertIn('aria-busy="true"', html)
-                self.assertIn("skeleton-line", html)
+                self.assertIn("dashboard-loading-signal", html)
                 self.assertIn("Viewing data for: Science", html)
                 self.assertIn('name="organization_id"', html)
 
@@ -66,6 +66,27 @@ class DashboardModulesTest(unittest.TestCase):
                     self.assertNotIn("<html", html)
                     self.assertIn('name="organization_id"', html)
                     self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_year_selection_survives_navigation_and_fragment_requests(self):
+        scope = self.scope.split("&", 2)[-1]
+        with patch("app.views.load_available_years", return_value=[2024, 2025, 2026]):
+            selected = self.client.get(f"/dashboard?year=2026&previous_year=2024&{scope}")
+            self.assertEqual(selected.status_code, 200)
+            self.client.get("/")
+            fragment = self.client.get(
+                f"/dashboard/sections/profile?year=2026&previous_year=2025&{scope}",
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(fragment.status_code, 200)
+            for path in ("/dashboard", "/dashboard/evidence"):
+                page = self.client.get(f"{path}?{scope}")
+                self.assertIn('value="2024" selected', page.text)
+                self.assertIn("previous_year=2024", page.text)
+            self.assertEqual(self.client.get(f"/dashboard?year=2026&previous_year=2026&{scope}").status_code, 400)
+
+        page = self.client.get(f"/dashboard?{scope}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('value="2025" selected', page.text)
 
     def test_sections_do_not_compute_unrelated_analytics(self):
         with patch("analytics.yoy_brief.build_participation_analysis", side_effect=AssertionError("Unrelated participation scan")):
@@ -93,7 +114,7 @@ class DashboardModulesTest(unittest.TestCase):
     def test_briefing_order_and_theme_are_scoped_to_main_dashboard(self):
         html = self.client.get('/dashboard?' + self.scope).text
         self.assertIn('class="briefing-dashboard"', html)
-        order = ['id="dashboard-executive"', 'id="reporting-year"', 'id="dashboard-cohort"', 'id="dashboard-profile"', 'id="dashboard-brief-visual"', 'id="dashboard-archetypes"']
+        order = ['id="reporting-year"', 'id="dashboard-demographics"', 'id="dashboard-cohort"', 'id="dashboard-executive"', 'id="dashboard-brief-visual"', 'id="dashboard-profile"', 'id="dashboard-archetypes"']
         positions = [html.index(marker) for marker in order]
         self.assertEqual(positions, sorted(positions))
         self.assertIn('Patterns of Change', html)

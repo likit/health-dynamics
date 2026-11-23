@@ -1,0 +1,46 @@
+<section id="exploration-brief" class="mb-5" data-dashboard-section
+         aria-busy="{{ 'true' if exploration_brief is none else 'false' }}"
+         {% if exploration_brief is none %}hx-get="{{ exploration_brief_url }}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":120000}'{% endif %}>
+  <div class="card brief-card executive-hero">
+    <div class="card-content">
+      <h2 class="title is-3 mb-4">{{ explore_copy.brief_title }}</h2>
+
+      {% if exploration_brief is none %}
+      <div data-section-loading>
+        <p role="status">{{ explore_copy.brief_loading }}</p>
+        <noscript><a href="{{ exploration_brief_url }}">{{ explore_copy.brief_title }}</a></noscript>
+      </div>
+      <div data-section-error hidden>
+        <p role="alert">{{ explore_copy.brief_load_error }}</p>
+        <a class="button is-small" href="{{ exploration_brief_url }}"
+           hx-get="{{ exploration_brief_url }}" hx-target="#exploration-brief" hx-swap="outerHTML"
+           hx-disabled-elt="this" hx-request='{"timeout":120000}'>{{ explore_copy.brief_retry }}</a>
+      </div>
+      {% elif exploration_brief.available %}
+      <div class="box section-card">
+        <div class="content">
+          <h3 class="title is-5 mb-1">{{ explore_copy.key_finding }}</h3>
+          <p>{{ exploration_brief.key_finding }}</p>
+
+          <h3 class="title is-5 mb-1">{{ explore_copy.interpretation }}</h3>
+          <p>{{ exploration_brief.interpretation }}</p>
+
+          <h3 class="title is-5 mb-1">{{ explore_copy.suggested_next_investigation }}</h3>
+          <p class="mb-0">{{ exploration_brief.suggested_next_investigation }}</p>
+        </div>
+        <p class="table-caption mt-3 mb-0">
+          Generated via {{ exploration_brief.model_name or "deterministic fallback" }}.
+          Status: {{ exploration_brief.generation_status }} / {{ exploration_brief.validation_status }}.
+          {% if exploration_brief.diagnostic_message %}
+          {{ exploration_brief.diagnostic_message }}
+          {% endif %}
+        </p>
+      </div>
+      {% else %}
+      <div class="notification empty-trajectory-note mb-0">
+        {{ explore_copy.no_brief }}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>

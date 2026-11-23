@@ -60,6 +60,7 @@ def generate_exploration_insight_packet(exploration: dict) -> dict | None:
 
     return {
         "metric": exploration["metric"],
+        **({"movement_definition": "Deterioration and improvement mean movement to a higher-risk or lower-risk BMI stage, respectively."} if exploration["metric"] == "BMI" else {}),
         **({"organization_key": exploration["organization_key"]} if exploration.get("organization_key") is not None else {}),
         "metric_label": exploration["metric_label"],
         "dimension": exploration["dimension"],

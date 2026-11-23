@@ -241,6 +241,17 @@ def generate_dashboard_summary(
             }
             for packet in verified_insights
         ],
+        "demographic_findings": [
+            {
+                "measure": finding["measure"],
+                "dimension": ("กลุ่มอายุ" if active_locale == "th" else "Age group")
+                    if finding["dimension"] == "age_group" else ("เพศ" if active_locale == "th" else "Gender"),
+                "higher_group": finding["higher_group"],
+                "lower_group": finding["lower_group"],
+                "direction": "higher abnormal-result share in higher_group",
+            }
+            for finding in verified_insight_payload.get("demographic_context", {}).get("findings", [])
+        ],
     }
     if active_locale == "th":
         base_system_prompt = (
@@ -256,6 +267,8 @@ def generate_dashboard_summary(
             "อธิบายการทรุดลงว่า 'เปลี่ยนไปสู่เกณฑ์ที่ควรเฝ้าระวังมากขึ้น' "
             "อธิบายการดีขึ้นว่า 'เปลี่ยนไปสู่เกณฑ์ที่ดีขึ้น' "
             "แยกรูปแบบของแต่ละตัวชี้วัดให้ชัดเจน ห้ามกล่าวว่าทุกตัวชี้วัดมีรูปแบบเดียวกันเมื่อข้อมูลระบุรูปแบบต่างกัน "
+            "พิจารณาข้อค้นพบที่แบ่งตามอายุและเพศเมื่อมีข้อมูลรองรับ โดยอธิบายว่าเป็นความแตกต่างเชิงพรรณนาเท่านั้น ห้ามสรุปว่าอายุหรือเพศเป็นสาเหตุ "
+            "หากไม่มีข้อค้นพบแบ่งกลุ่ม ห้ามคาดเดาหรือกล่าวว่าทุกกลุ่มเหมือนกัน ระบบจะเพิ่มตัวเลขเปรียบเทียบที่ตรวจสอบแล้วภายหลัง "
             "พูดถึงข้อจำกัดของตัวหารเมื่อมีให้มา "
             "ไม่ใช้ตารางดิบจากแดชบอร์ด เว้นแต่ปรากฏใน verified insights แล้ว "
             "อย่าเพียงไล่เปอร์เซ็นต์ แต่ต้องอธิบายว่าหมายถึงอะไรต่อผู้บริหาร "
@@ -281,6 +294,8 @@ def generate_dashboard_summary(
             "When describing deterioration, say 'moved toward a less favorable category'. "
             "When describing improvement, say 'moved toward a more favorable category'. "
             "Keep each metric's pattern distinct; never claim all metrics share a pattern when the payload assigns different patterns. "
+            "Consider the age and gender subgroup findings when provided. Describe them as descriptive differences only; do not claim age or gender caused the results. "
+            "If no subgroup finding is provided, do not guess or claim that groups are the same. The application will add verified numeric comparisons afterward. "
             "Mention denominator caveats when they are provided. "
             "Do not use raw dashboard tables unless they are already represented in the verified insights. "
             "Do not simply list percentages without explaining what they mean for leaders. "

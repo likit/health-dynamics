@@ -26,7 +26,8 @@ from analytics.participation import build_participation_analysis
 from analytics.risk_rules import THRESHOLD_RULES, classify_status
 
 
-MEASURE_CODES = [code for code in THRESHOLD_RULES if code != "BMI"]
+DASHBOARD_HIDDEN_MEASURES = {"Chol"}
+MEASURE_CODES = [code for code in THRESHOLD_RULES if code != "BMI" and code not in DASHBOARD_HIDDEN_MEASURES]
 YOY_MEASURE_CODES = ["BMI", *MEASURE_CODES]
 
 

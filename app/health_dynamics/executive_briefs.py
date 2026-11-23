@@ -24,6 +24,7 @@ from app.health_dynamics.insight_rules import (
 )
 from analytics.brief_format import parse_brief_sections, missing_brief_sections
 from analytics.llm_client import LocalLLMError, generate_dashboard_summary
+from analytics.demographic_context import approved_demographic_claims, build_demographic_health_context
 
 
 UNAVAILABLE_BRIEF = {
@@ -80,7 +81,7 @@ def build_dashboard_verified_insights(yoy_brief: dict) -> list[dict]:
     )
 
 
-def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None, organization_id: str | None = None) -> str:
+def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None, organization_id: str | None = None, demographic_context: dict | None = None) -> str:
     serialized = json.dumps(
         {
             "year": year,
@@ -88,6 +89,7 @@ def calculate_data_signature(*, year: int, brief_type: str, insight_packets: lis
             **({"organization_id": organization_id} if organization_id is not None else {}),
             "brief_type": brief_type,
             "insight_packets": insight_packets,
+            "demographic_context": demographic_context or {"available": False, "findings": []},
             "locale": normalize_locale(locale),
         },
         sort_keys=True,
@@ -164,6 +166,8 @@ def load_or_create_executive_brief(
     locale: str = DEFAULT_LOCALE,
     brief_type: str = "executive_dashboard",
     organization_id: str | None = None,
+    organization_key: int | None = None,
+    minimum_cell_size: int = 5,
     force_regenerate: bool = False,
 ) -> dict:
     active_locale = normalize_locale(locale)
@@ -181,10 +185,17 @@ def load_or_create_executive_brief(
         unavailable["headline"] = translate("dashboard.brief.no_data", locale=active_locale)
         return unavailable
 
+    demographic_context = build_demographic_health_context(
+        year=latest_year,
+        organization_key=organization_key,
+        locale=active_locale,
+        minimum_cell_size=minimum_cell_size,
+    )
     verified_payload = build_verified_insight_payload(
         insight_packets,
         latest_year=yoy_brief.get("latest_year"),
         previous_year=yoy_brief.get("previous_year"),
+        demographic_context=demographic_context,
     )
     data_signature = calculate_data_signature(
         year=latest_year,
@@ -193,6 +204,7 @@ def load_or_create_executive_brief(
         brief_type=brief_type,
         insight_packets=insight_packets,
         locale=active_locale,
+        demographic_context=demographic_context,
     )
 
     diagnostic_code = None
@@ -271,6 +283,12 @@ def load_or_create_executive_brief(
         sections["executive_summary"] = "\n".join(approved_claim_texts)
         if qualitative_summary:
             sections["executive_summary"] += f"\n\n{qualitative_summary}"
+
+    demographic_claims = approved_demographic_claims(demographic_context, locale=active_locale)[:2]
+    if demographic_claims:
+        sections["executive_summary"] = "\n\n".join(
+            part for part in (sections["executive_summary"].strip(), *demographic_claims) if part
+        )
 
     generation_status, validation_status = normalize_executive_brief_statuses(
         model_name=model_name,

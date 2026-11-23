@@ -100,14 +100,15 @@ class VisualInsightTest(unittest.TestCase):
             self.client.post("/dashboard/visual-insight?year=2025&previous_year=2024&lang=en", headers={"HX-Request": "true"})
             self.assertEqual(client.chat.call_count, 1)
             self.assertIn("LDL requires attention", client.chat.call_args.kwargs["user_prompt"])
-            manual = self.client.get("/dashboard/visual-insight?year=2025&previous_year=2024&candidate_id=year_comparison:BMI&lang=th")
+            manual = self.client.get("/dashboard/visual-insight?year=2025&previous_year=2024&candidate_id=summary_patterns:LDL&lang=th")
             self.assertEqual(manual.status_code, 200)
             self.assertIn("มุมมองที่คุณเลือก", manual.get_data(as_text=True))
             self.assertEqual(client.chat.call_count, 1)
+            self.assertEqual(self.client.get("/dashboard/visual-insight?year=2025&previous_year=2024&candidate_id=year_comparison:BMI&lang=th").status_code, 400)
             self.assertEqual(self.client.get("/dashboard/visual-insight?year=2025&candidate_id=bad").status_code, 400)
 
     def test_summary_candidates_only_explain_the_summary_findings(self):
-        self.summary["insight_packets"] = [packet for packet in self.summary["insight_packets"] if packet["metric"] == "LDL"]
+        self.assertIn("BMI", {packet["metric"] for packet in self.summary["insight_packets"]})
         candidates = build_summary_visual_candidates(summary=self.summary, year=2025, previous_year=2024)
         self.assertTrue(candidates)
         self.assertEqual({item["indicator"] for item in candidates}, {"LDL"})

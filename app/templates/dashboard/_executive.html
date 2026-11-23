@@ -35,8 +35,12 @@
             <span class="tag is-light is-medium">{{ item }}</span>
             {% endfor %}
           {% endif %}
-          <form method="post" action="{{ section_url }}" hx-post="{{ section_url }}" hx-target="#dashboard-executive" hx-swap="outerHTML" hx-disabled-elt="find button" hx-request='{"timeout":120000}'>
+          <form class="brief-regenerate-form" method="post" action="{{ section_url }}" hx-post="{{ section_url }}" hx-target="#dashboard-executive" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#executive-brief-loading" hx-request='{"timeout":120000}'>
             <button id="regenerate-executive-brief-button" class="button is-primary is-light" type="submit">{{ dashboard_copy.brief.regenerate }}</button>
+            <span id="executive-brief-loading" class="brief-loading-indicator" role="status" aria-live="polite">
+              <span class="brief-loading-spinner" aria-hidden="true"></span>
+              <span>{{ 'กำลังสร้างสรุปใหม่…' if current_locale == 'th' else 'Generating a new summary…' }}</span>
+            </span>
           </form>
         </div>
 

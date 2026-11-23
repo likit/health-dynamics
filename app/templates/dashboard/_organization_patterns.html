@@ -1,0 +1,30 @@
+<section class="mb-5" aria-labelledby="explore-patterns-title">
+  <h3 id="explore-patterns-title" class="title is-5 mb-2">{{ 'กลุ่มส่วนงานที่มีรูปแบบคล้ายกัน' if is_thai else 'Organizations with similar patterns' }}</h3>
+  <p class="table-caption mb-3">{{ ('ภายในแต่ละวงใหญ่ อัตราของส่วนงานต่างกันไม่เกิน %s จุดเปอร์เซ็นต์ในแต่ละตัวชี้วัด เลือกวงเล็กเพื่อดูอัตราในตาราง' if is_thai else 'Within each large circle, organizations differ by at most %s percentage points on each of the three measures. Select a smaller circle to see its rates in the table.') | format(exploration.pattern_gap_limit) }}</p>
+  <div class="explore-pattern-groups">
+    {% for cluster in exploration.pattern_groups %}
+    <figure class="explore-pattern-group" style="--cluster-width: {{ cluster.diameter }}px">
+      <figcaption>
+        {% for key, (low, high) in cluster.ranges.items() %}
+        <span class="explore-pattern-tag">
+          {{ rate_labels[key] }}
+          {{ '%.1f' | format(low) }}{% if low != high %}–{{ '%.1f' | format(high) }}{% endif %}%
+        </span>
+        {% endfor %}
+        <span class="explore-pattern-count">({{ cluster.members | length }})</span>
+      </figcaption>
+      <ul class="explore-cluster" style="--member-size: {{ cluster.member_size }}%">
+        {% for index, row, x, y in cluster.members %}
+        {% set campus = (row.campuses | join(', ')) if row.campuses else campus_unknown %}
+        <li class="explore-cluster-member" style="left: {{ x }}%; top: {{ y }}%">
+          <a href="#explore-group-{{ index }}" title="{{ row.group }} · {{ campus }}" aria-label="{{ row.group }} · {{ campus }}">
+            <span class="explore-cluster-name">{{ row.group }}</span>
+            <small class="explore-cluster-campus">{{ campus }}</small>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </figure>
+    {% endfor %}
+  </div>
+</section>

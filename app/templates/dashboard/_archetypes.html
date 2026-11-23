@@ -8,7 +8,20 @@
       <div class="column is-4">
         <div class="box risk-card">
           <p class="heading has-text-grey">{{ 'รูปแบบที่พบบ่อยที่สุด' if current_locale == 'th' else 'Most common pattern' }}</p>
-          <p class="title is-5 mt-3">{{ archetype_summary.distribution[0].archetype }}</p>
+          {% set archetype_name = archetype_summary.distribution[0].archetype %}
+          {% set archetype_icon = {
+            'Stable Healthy': ('stable-normal.svg', 'Stable Healthy'),
+            'Emerging Risk': ('emerging-risk.svg', 'Emerging Risk'),
+            'Progressive Deterioration': ('deteriorating.svg', 'Progressive Deterioration'),
+            'Chronic High Risk': ('persistent-abnormal.svg', 'Chronic High Risk'),
+            'Recovery': ('recovering.svg', 'Recovery'),
+            'Fluctuating': ('fluctuating.svg', 'Fluctuating'),
+            'Insufficient Data': ('fluctuating.svg', 'Insufficient Data')
+          }.get(archetype_name, ('fluctuating.svg', archetype_name)) %}
+          <p class="archetype-pattern-title mt-3">
+            <img class="archetype-pattern-icon" src="{{ url_for('static', filename='archetypes/' ~ archetype_icon[0]) }}" alt="{{ archetype_icon[1] }} icon">
+            <span class="title is-5 mb-0">{{ archetype_name }}</span>
+          </p>
           <p class="has-text-grey mb-0">{{ dashboard_copy.archetypes.records.format(count=archetype_summary.distribution[0].count) }}</p>
         </div>
       </div>

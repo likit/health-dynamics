@@ -137,11 +137,13 @@ def build_verified_insight_payload(
     *,
     latest_year: int | None = None,
     previous_year: int | None = None,
+    demographic_context: dict | None = None,
 ) -> dict[str, Any]:
     return {
         "latest_year": latest_year,
         "previous_year": previous_year,
         "verified_insights": insight_packets,
+        "demographic_context": demographic_context or {"available": False, "findings": []},
     }
 
 

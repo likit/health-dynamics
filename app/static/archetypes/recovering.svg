@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="Recovering"><title>Recovering</title><desc>Moves toward the normal range.</desc><path d="M4 15h32M4 26h32" fill="none" stroke="#B8C4CB" stroke-width="1" stroke-dasharray="2 2"/>
+  <polyline points="6,31 15,27 24,23 33,20" fill="none" stroke="#08734D" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="6" cy="31" r="2.35" fill="#08734D" stroke="white" stroke-width="1"/><circle cx="15" cy="27" r="2.35" fill="#08734D" stroke="white" stroke-width="1"/><circle cx="24" cy="23" r="2.35" fill="#08734D" stroke="white" stroke-width="1"/><path d="M-3.5 -3.2L3 0L-3.5 3.2Z" fill="#08734D" transform="translate(33 20) rotate(-18.43)"/></svg>

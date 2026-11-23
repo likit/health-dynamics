@@ -1,4 +1,28 @@
 (() => {
+  const sectionFailure = event => {
+    const target = event.detail?.target || event.detail?.elt;
+    const section = target?.closest?.("[data-dashboard-section]");
+    if (!section) return;
+    section.setAttribute("aria-busy", "false");
+    section.dataset.sectionState = "error";
+    const loading = section.querySelector("[data-section-loading]");
+    if (loading) loading.hidden = true;
+    const message = section.querySelector("[data-section-error]");
+    if (message) message.hidden = false;
+  };
+  ["htmx:responseError", "htmx:sendError", "htmx:timeout", "htmx:swapError"].forEach(name => {
+    document.addEventListener(name, sectionFailure);
+  });
+  document.addEventListener("htmx:beforeRequest", event => {
+    const section = event.detail?.target?.closest?.("[data-dashboard-section]");
+    if (!section) return;
+    section.setAttribute("aria-busy", "true");
+    const message = section.querySelector("[data-section-error]");
+    if (message) message.hidden = true;
+    const loading = section.querySelector("[data-section-loading]");
+    if (loading) loading.hidden = false;
+  });
+
   const configNode = document.getElementById("dashboard-config");
   if (!configNode) return;
   const config = JSON.parse(configNode.textContent);
@@ -24,29 +48,6 @@
     });
   };
 
-  const sectionFailure = event => {
-    const target = event.detail?.target || event.detail?.elt;
-    const section = target?.closest?.("[data-dashboard-section]");
-    if (!section) return;
-    section.setAttribute("aria-busy", "false");
-    section.dataset.sectionState = "error";
-    const skeleton = section.querySelector("[data-section-skeleton]");
-    if (skeleton) skeleton.hidden = true;
-    const message = section.querySelector("[data-section-error]");
-    if (message) message.hidden = false;
-  };
-  ["htmx:responseError", "htmx:sendError", "htmx:timeout", "htmx:swapError"].forEach(name => {
-    document.addEventListener(name, sectionFailure);
-  });
-  document.addEventListener("htmx:beforeRequest", event => {
-    const section = event.detail?.target?.closest?.("[data-dashboard-section]");
-    if (!section) return;
-    section.setAttribute("aria-busy", "true");
-    const message = section.querySelector("[data-section-error]");
-    if (message) message.hidden = true;
-    const skeleton = section.querySelector("[data-section-skeleton]");
-    if (skeleton) skeleton.hidden = false;
-  });
   document.addEventListener("htmx:afterSwap", initTables);
   document.addEventListener("htmx:beforeCleanupElement", event => {
     const element = event.detail.elt;

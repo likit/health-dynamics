@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 
 {% block title %}{{ exploration.title if exploration.available else explore_copy.page_title }} | Health Dynamics{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">{% endblock %}
+{% block body_class %}briefing-dashboard{% endblock %}
 
 {% block content %}
 <section class="mb-5">
@@ -18,55 +20,33 @@
 </section>
 
 {% if exploration.available %}
-<section class="mb-5">
-  <div class="card brief-card executive-hero">
-    <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Exploration Brief</p>
-      <h2 class="title is-3 mb-4">Exploration Brief</h2>
-
-      {% if exploration_brief.available %}
-      <div class="box section-card">
-        <div class="content">
-          <h3 class="title is-5 mb-1">{{ explore_copy.key_finding }}</h3>
-          <p>{{ exploration_brief.key_finding }}</p>
-
-          <h3 class="title is-5 mb-1">{{ explore_copy.interpretation }}</h3>
-          <p>{{ exploration_brief.interpretation }}</p>
-
-          <h3 class="title is-5 mb-1">{{ explore_copy.suggested_next_investigation }}</h3>
-          <p class="mb-0">{{ exploration_brief.suggested_next_investigation }}</p>
-        </div>
-        <p class="table-caption mt-3 mb-0">
-          Generated via {{ exploration_brief.model_name or "deterministic fallback" }}.
-          Status: {{ exploration_brief.generation_status }} / {{ exploration_brief.validation_status }}.
-          {% if exploration_brief.diagnostic_message %}
-          {{ exploration_brief.diagnostic_message }}
-          {% endif %}
-        </p>
-      </div>
-      {% else %}
-      <div class="notification empty-trajectory-note mb-0">
-        {{ explore_copy.no_brief }}
-      </div>
-      {% endif %}
-    </div>
-  </div>
-</section>
+{% set is_thai = current_locale == 'th' %}
+{% set campus_label = 'วิทยาเขต' if is_thai else 'Campus' %}
+{% set campus_unknown = 'ไม่ระบุวิทยาเขต' if is_thai else 'Campus unspecified' %}
+{% set is_bmi = exploration.metric == 'BMI' %}
+{% set rate_labels = explore_copy.bmi_stages if is_bmi else explore_copy %}
+{% include "dashboard/_exploration_brief.html" %}
 
 <section class="mb-5">
   <div class="columns is-multiline is-variable is-4">
     <div class="column is-4-desktop">
       <div class="box section-card">
-        <p class="heading has-text-grey">{{ explore_copy.summary.persistent }}</p>
+        <p class="explore-pattern-heading">
+          <img class="archetype-pattern-icon" src="{{ url_for('static', filename='archetypes/persistent-abnormal.svg') }}" alt="Persistent abnormal icon">
+          <span class="heading has-text-grey mb-0">{{ explore_copy.summary.persistent }}</span>
+        </p>
         <p class="title is-5 mb-1">{{ exploration.summary.top_persistent_group }}</p>
         <p class="table-caption mb-0">{{ "%.1f"|format(exploration.summary.top_persistent_pct) }}% persistent abnormal</p>
       </div>
     </div>
     <div class="column is-4-desktop">
       <div class="box section-card">
-        <p class="heading has-text-grey">{{ explore_copy.summary.deteriorating }}</p>
+        <p class="explore-pattern-heading">
+          <img class="archetype-pattern-icon" src="{{ url_for('static', filename='archetypes/deteriorating.svg') }}" alt="Deteriorating icon">
+          <span class="heading has-text-grey mb-0">{{ rate_labels.deteriorating_pct if is_bmi else explore_copy.summary.deteriorating }}</span>
+        </p>
         <p class="title is-5 mb-1">{{ exploration.summary.top_deteriorating_group }}</p>
-        <p class="table-caption mb-0">{{ "%.1f"|format(exploration.summary.top_deteriorating_pct) }}% deteriorating</p>
+        <p class="table-caption mb-0">{{ "%.1f"|format(exploration.summary.top_deteriorating_pct) }}%{% if not is_bmi %} deteriorating{% endif %}</p>
       </div>
     </div>
     <div class="column is-4-desktop">
@@ -90,34 +70,79 @@
           </div>
         </div>
         <div class="level-right">
-          <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, organization_id=selected_organization_id) }}">{{ explore_copy.back_to_dashboard }}</a>
+          <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, organization_id=selected_organization_id, year=exploration.year, previous_year=exploration.previous_year) }}">{{ explore_copy.back_to_dashboard }}</a>
         </div>
       </div>
 
+      {% if exploration.dimension == 'department' %}
+      {% include "dashboard/_organization_patterns.html" %}
+      {% endif %}
       <div class="table-container">
-        <table class="table is-fullwidth is-striped is-hoverable dashboard-table">
+        {% set patterns = [
+          ('improving_pct', 'improving'),
+          ('unchanged_pct', none),
+          ('deteriorating_pct', 'deteriorating')
+        ] if is_bmi else [
+          ('persistent_abnormal_pct', 'persistent-abnormal'),
+          ('deteriorating_pct', 'deteriorating'),
+          ('improving_pct', 'improving')
+        ] %}
+        {% set maxima = {} %}
+        {% for key, icon in patterns %}
+          {% set _ = maxima.update({key: exploration.results | map(attribute=key) | max}) %}
+        {% endfor %}
+        <table class="table is-fullwidth is-striped is-hoverable dashboard-table explore-results"
+               {% if exploration.metric == 'BMI' %}aria-describedby="explore-bmi-overlap"{% endif %}>
           <thead>
             <tr>
-              <th>{{ exploration.dimension_label }}</th>
-              <th>{{ explore_copy.matched_employees }}</th>
-              <th>{{ explore_copy.persistent_abnormal_pct }}</th>
-              <th>{{ explore_copy.deteriorating_pct }}</th>
-              <th>{{ explore_copy.improving_pct }}</th>
+              <th scope="col">{{ exploration.dimension_label }}</th>
+              <th scope="col">{{ explore_copy.matched_employees }}</th>
+              {% for key, icon in patterns %}
+              <th scope="col">
+                <span class="explore-rate-heading">
+                  {% if icon %}<img src="{{ url_for('static', filename='archetypes/' ~ icon ~ '.svg') }}" width="28" height="28" alt="">{% endif %}
+                  {{ rate_labels[key] }}
+                </span>
+              </th>
+              {% endfor %}
+              {% if is_bmi %}<th scope="col">{{ rate_labels.persistent_abnormal_pct }}</th>{% endif %}
             </tr>
           </thead>
           <tbody>
             {% for row in exploration.results %}
-            <tr>
-              <td>{{ row.group }}</td>
+            <tr id="explore-group-{{ loop.index }}" tabindex="-1">
+              <th scope="row">
+                {{ row.group }}
+                {% if exploration.dimension == 'department' %}
+                <small class="explore-campus">{{ campus_label ~ ' · ' ~ (row.campuses | join(', ')) if row.campuses else campus_unknown }}</small>
+                {% endif %}
+              </th>
               <td>{{ row.paired_n }}</td>
-              <td>{{ "%.1f"|format(row.persistent_abnormal_pct) }}</td>
-              <td>{{ "%.1f"|format(row.deteriorating_pct) }}</td>
-              <td>{{ "%.1f"|format(row.improving_pct) }}</td>
+              {% for key, icon in patterns %}
+              {% set rate = row[key] %}
+              <td>
+                <div class="explore-rate{% if icon %} explore-rate--{{ icon }}{% endif %}">
+                  <span>{{ "%.1f"|format(rate) }}%</span>
+                  {% if rate > 0 and rate == maxima[key] %}
+                  <span class="explore-rate-highest">{{ explore_copy.highest_rate }}</span>
+                  {% endif %}
+                  <span class="explore-rate-track" aria-hidden="true">
+                    <span style="width: {{ rate }}%"></span>
+                  </span>
+                </div>
+              </td>
+              {% endfor %}
+              {% if is_bmi %}
+              <td>{{ "%.1f"|format(row.persistent_abnormal_pct) }}%</td>
+              {% endif %}
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      {% if exploration.metric == 'BMI' %}
+      <p id="explore-bmi-overlap" class="table-caption mt-3">{{ explore_copy.bmi_overlap_note }}</p>
+      {% endif %}
     </div>
   </div>
 </section>
@@ -126,4 +151,9 @@
   <a class="button is-light" href="{{ url_for('main.dashboard', lang=current_locale, organization_id=selected_organization_id) }}">{{ explore_copy.back_to_dashboard }}</a>
 </section>
 {% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% include "dashboard/_htmx.html" %}
+<script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 {% endblock %}

@@ -2,9 +2,10 @@
 import json
 import logging
 import math
+import re
 from collections import Counter
 
-from analytics.health_profile import PROFILE_INDICATORS, build_health_profile, reference_criteria
+from analytics.health_profile import STATUS_PROFILE_INDICATORS, build_health_profile, reference_criteria
 from analytics.llm_client import build_client
 from analytics.risk_rules import classify_status
 from analytics.yoy_brief import load_snapshot_population, load_year_measure_maps, load_selected_year_movements
@@ -22,7 +23,7 @@ def build_visual_candidates(*, year, previous_year, locale="en", minimum_cell_si
     current_people = load_snapshot_population(year, organization_key=organization_key)
     returners = (current_people & load_snapshot_population(previous_year, organization_key=organization_key)
                  if previous_year is not None else set())
-    for indicator in PROFILE_INDICATORS:
+    for indicator in STATUS_PROFILE_INDICATORS:
         label = localized_metric_label(indicator, locale=locale)
         profile = build_health_profile(year=year, indicator=indicator, locale=locale,
                                        minimum_cell_size=minimum_cell_size,
@@ -98,7 +99,18 @@ def build_summary_visual_candidates(*, summary, year, previous_year, locale="en"
     """Restrict graphics to the exact verified findings used by the saved summary."""
     if not summary.get("available") or previous_year is None:
         return []
-    packets = {packet["metric"]: packet for packet in summary.get("insight_packets", [])}
+    narrative = "\n".join(summary.get(key) or "" for key in ("headline", "executive_summary", "why_it_matters"))
+    packets = {}
+    for packet in summary.get("insight_packets", []):
+        metric = packet["metric"]
+        english = localized_metric_label(metric, locale="en")
+        thai = localized_metric_label(metric, locale="th")
+        aliases = (metric, english, english + "s", "Fasting blood sugar" if metric == "Gluc" else english)
+        if (thai != english and thai in narrative) or any(
+            re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", narrative, re.IGNORECASE)
+            for alias in aliases
+        ):
+            packets[metric] = packet
     if not packets:
         return []
     thai = locale == "th"
@@ -112,7 +124,7 @@ def build_summary_visual_candidates(*, summary, year, previous_year, locale="en"
                 ("current_abnormal_percent", "matched_latest_abnormal_pct")))]
     movements = load_selected_year_movements(previous_year, year, organization_key=organization_key)
     for indicator, packet in packets.items():
-        if indicator not in PROFILE_INDICATORS:
+        if indicator not in STATUS_PROFILE_INDICATORS:
             continue
         rows = [row for row in movements if row["measure_code"] == indicator]
         total = len(rows)

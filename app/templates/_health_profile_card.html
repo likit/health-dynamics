@@ -24,10 +24,45 @@
     </div>
   </div>
   <div aria-live="polite">
+    {% if health_profile.is_ratio %}
+    <p class="has-text-grey mb-3">{{ 'ตัวชี้วัดทางอ้อมที่สัมพันธ์กับภาวะดื้อต่ออินซูลิน' if current_locale == 'th' else 'An indirect marker associated with insulin resistance' }}</p>
+    {% endif %}
     {% if health_profile.empty %}
     <p class="notification is-light">{{ 'ยังไม่มีข้อมูลการตรวจในปีนี้ ลองเลือกปีอื่น' if current_locale == 'th' else 'No screening data is available for this year. Try another reporting year.' }}</p>
     {% elif health_profile.suppressed %}
     <p class="notification is-light">{{ 'ปกปิดการกระจายผล เนื่องจากบางกลุ่มมีจำนวนน้อยเกินไป' if current_locale == 'th' else 'This breakdown is hidden because one or more groups are too small to display.' }}</p>
+    {% elif health_profile.is_ratio %}
+    {% if health_profile.known %}
+    <dl class="columns is-multiline mt-1">
+      <div class="column">
+        <dt class="heading">{{ 'ค่ามัธยฐาน' if current_locale == 'th' else 'Median' }}</dt>
+        <dd class="title is-4">{{ '%.2f' | format(health_profile.median) }}</dd>
+      </div>
+      <div class="column">
+        <dt class="heading">{{ 'ช่วงควอไทล์ที่ 1–3' if current_locale == 'th' else 'Interquartile range' }}</dt>
+        <dd class="title is-4">{{ '%.2f' | format(health_profile.lower_quartile) }}–{{ '%.2f' | format(health_profile.upper_quartile) }}</dd>
+      </div>
+      <div class="column">
+        <dt class="heading">{{ 'ผู้มีผลตรวจครบคู่' if current_locale == 'th' else 'Participants with valid pairs' }}</dt>
+        <dd class="title is-4">{{ health_profile.known }} / {{ health_profile.total }}</dd>
+      </div>
+    </dl>
+    {% if health_profile.spec %}
+    <div data-health-profile-chart style="width:100%;min-height:220px" aria-label="{{ 'การกระจายของอัตราส่วน TG/HDL-C' if current_locale == 'th' else 'Distribution of TG/HDL-C ratios' }}"></div>
+    <script type="application/json" data-health-profile-spec>{{ health_profile.spec | tojson }}</script>
+    <p data-chart-error hidden>{{ 'ไม่สามารถแสดงกราฟได้' if current_locale == 'th' else 'The chart is unavailable.' }}</p>
+    <p class="is-size-7 mb-2">
+      <strong>TG/HDL-C ≥ {{ '%.1f' | format(health_profile.research_cutoff) }}</strong>
+      · {{ 'แท่งสีอำพันแสดงค่าที่ถึงหรือสูงกว่าจุดตัดจากงานวิจัย (คำนวณจาก mg/dL)' if current_locale == 'th' else 'Amber bars mark values at or above the research cutoff (calculated from mg/dL).' }}
+      <a href="https://pubmed.ncbi.nlm.nih.gov/14623617/">McLaughlin et al., Ann Intern Med (2003)</a>
+    </p>
+    {% else %}
+    <p class="is-size-7 has-text-grey mb-2">{{ 'ซ่อนกราฟเนื่องจากบางช่วงมีจำนวนผู้ตรวจน้อยเกินไป' if current_locale == 'th' else 'The chart is hidden because some ranges contain too few participants.' }}</p>
+    {% endif %}
+    {% else %}
+    <p class="notification is-light">{{ 'ไม่มีผล TG และ HDL-C คู่กันที่ใช้คำนวณได้' if current_locale == 'th' else 'No valid same-visit TG and HDL-C pairs are available.' }}</p>
+    {% endif %}
+    <p class="is-size-7 has-text-grey">{{ 'หารค่า TG ด้วย HDL-C (mg/dL) จากวันตรวจล่าสุดในปีที่เลือกที่มีผลทั้งคู่ โดยถือว่าเป็นผลตรวจหลังอดอาหาร' if current_locale == 'th' else 'Divides TG by HDL-C (mg/dL) on each participant’s latest checkup date with both results in the selected year. All records are treated as fasting.' }}</p>
     {% else %}
     <div class="columns is-vcentered mt-3">
       <div class="column is-4">

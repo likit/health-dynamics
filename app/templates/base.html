@@ -64,6 +64,19 @@
         background: transparent;
       }
 
+      .navbar-brand .brand-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.7rem;
+      }
+
+      .brand-mark {
+        display: block;
+        flex: none;
+        width: 2.25rem;
+        height: 2.25rem;
+      }
+
       .dataTables_wrapper .dataTables_filter input,
       .dataTables_wrapper .dataTables_length select {
         border-radius: 0.75rem;
@@ -76,7 +89,8 @@
       <div class="container is-fluid">
         <nav class="navbar is-transparent mb-4" aria-label="main navigation">
           <div class="navbar-brand">
-            <a class="navbar-item pl-0" href="{{ url_for('main.home') }}">
+            <a class="navbar-item pl-0 brand-link" href="{{ url_for('main.home') }}">
+              <img class="brand-mark" src="{{ url_for('static', filename='health-dynamics-mark.svg') }}" alt="">
               <span class="title is-4 mb-0">Health Dynamics</span>
             </a>
           </div>

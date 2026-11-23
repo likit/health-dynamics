@@ -4,12 +4,28 @@
   {% if section_loaded %}
     {% include section_template %}
   {% else %}
-  <div class="box dashboard-skeleton mb-5" data-section-skeleton>
-    <h2 class="title is-4">{{ section_title }}</h2>
-    <p class="is-size-7 has-text-grey mb-4" role="status">{{ 'กำลังโหลด…' if current_locale == 'th' else 'Loading…' }}</p>
-    <div class="skeleton-line skeleton-heading" aria-hidden="true"></div>
-    <div class="skeleton-stats" aria-hidden="true"><span></span><span></span><span></span></div>
-    <div class="skeleton-line" aria-hidden="true"></div><div class="skeleton-line skeleton-short" aria-hidden="true"></div>
+  <div class="dashboard-loading-panel mb-5" data-section-loading>
+    <div class="dashboard-loading-signal" aria-hidden="true">
+      <span class="signal-orbit signal-orbit-outer"></span>
+      <span class="signal-orbit signal-orbit-inner"></span>
+      <span class="signal-sweep"></span>
+      <span class="signal-core"></span>
+      <span class="signal-node signal-node-a"></span>
+      <span class="signal-node signal-node-b"></span>
+      <span class="signal-node signal-node-c"></span>
+    </div>
+    <div class="dashboard-loading-copy">
+      <p class="dashboard-loading-kicker">{{ 'HEALTH DYNAMICS · สัญญาณสุขภาพบุคลากร' if current_locale == 'th' else 'HEALTH DYNAMICS · POPULATION SIGNAL' }}</p>
+      <h2 class="title is-4">{{ section_title }}</h2>
+      <p class="dashboard-loading-status" role="status" aria-live="polite">{{ 'กำลังวิเคราะห์ข้อมูลที่เลือก…' if current_locale == 'th' else 'Analyzing the selected data…' }}</p>
+      <div class="dashboard-loading-track" aria-hidden="true"><span></span></div>
+    </div>
+    <div class="dashboard-loading-readout" aria-hidden="true">
+      <span>{{ 'สถานะระบบ' if current_locale == 'th' else 'SYSTEM STATUS' }}</span>
+      <strong>{{ 'กำลังทำงาน' if current_locale == 'th' else 'PROCESSING' }}</strong>
+      <div class="dashboard-loading-ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <small>{{ 'กำลังเตรียมข้อมูลสรุป' if current_locale == 'th' else 'PREPARING BRIEFING DATA' }}</small>
+    </div>
     <noscript><a href="{{ section_url }}">{{ 'เปิดส่วนนี้' if current_locale == 'th' else 'Open this section' }}</a></noscript>
   </div>
   {% endif %}

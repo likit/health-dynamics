@@ -8,22 +8,21 @@
 {% if not evidence_only %}
 <header class="briefing-console" aria-label="{{ 'ข้อมูลระบบแดชบอร์ด' if current_locale == 'th' else 'Dashboard system overview' }}">
   <div class="briefing-console-brand">
-    <span class="console-index">HD / 01</span>
+    <img class="brand-mark dashboard-brand-mark" src="{{ url_for('static', filename='health-dynamics-mark.svg') }}" alt="">
     <div>
       <p class="console-eyebrow">{{ 'ระบบวิเคราะห์สุขภาพบุคลากร' if current_locale == 'th' else 'POPULATION HEALTH INTELLIGENCE' }}</p>
       <p class="console-name">Health Dynamics</p>
     </div>
+  </div>
+  <div class="briefing-console-org" aria-label="{{ 'หน่วยงานที่กำลังดู' if current_locale == 'th' else 'Organization in view' }}">
+    <span class="console-org-label">{{ 'หน่วยงาน' if current_locale == 'th' else 'ORGANIZATION' }}</span>
+    <strong class="console-org-name">{{ selected_organization.name if selected_organization else ('มหาวิทยาลัยมหิดล · ทุกหน่วยงาน' if current_locale == 'th' else 'Mahidol University · All organizations') }}</strong>
   </div>
   <dl class="briefing-console-readout">
     <div><dt>{{ 'มุมมอง' if current_locale == 'th' else 'VIEW' }}</dt><dd>{{ 'สรุปผู้บริหาร' if current_locale == 'th' else 'EXECUTIVE BRIEF' }}</dd></div>
     <div><dt>{{ 'ช่วงข้อมูล' if current_locale == 'th' else 'REPORTING WINDOW' }}</dt><dd>{{ selected_year }}{% if comparison_year %} <span aria-hidden="true">/</span> {{ comparison_year }}{% endif %}</dd></div>
     <div><dt>{{ 'ขอบเขตข้อมูล' if current_locale == 'th' else 'DATA SCOPE' }}</dt><dd>{{ 'ภาพรวมบุคลากร' if current_locale == 'th' else 'POPULATION' }}</dd></div>
   </dl>
-  <div class="briefing-console-org" aria-label="{{ 'หน่วยงานที่กำลังดู' if current_locale == 'th' else 'Organization in view' }}">
-    <span class="console-org-label">{{ 'หน่วยงาน' if current_locale == 'th' else 'ORGANIZATION' }}</span>
-    <strong class="console-org-name">{{ selected_organization.name if selected_organization else ('มหาวิทยาลัยมหิดล · ทุกหน่วยงาน' if current_locale == 'th' else 'Mahidol University · All organizations') }}</strong>
-  </div>
-  <span class="console-mark" aria-hidden="true"></span>
 </header>
 {% endif %}
 {% if evidence_only %}
@@ -39,19 +38,25 @@
 
 <div data-dashboard>
   {% for item in dashboard_sections %}
-    {% with section_key=item.key, section_title=item.title, section_url=item.url, section_trigger=item.trigger, section_loaded=false %}
-      {% include "dashboard/_section.html" %}
-    {% endwith %}
-    {% if not evidence_only and item.key == 'executive' %}
+    {% if not evidence_only and item.key == 'demographics' %}
       <div class="briefing-context">
         {% include "_dashboard_years.html" %}
-        {% include "_organization_scope.html" %}
       </div>
+    {% endif %}
+    {% if not evidence_only and item.key == 'executive' %}
       <div id="dashboard-cohort" class="briefing-cohort mb-5" aria-live="polite" aria-label="{{ 'ขนาดกลุ่มบุคลากร' if current_locale == 'th' else 'Cohort size' }}">
         <p class="has-text-grey">{{ 'กำลังเตรียมจำนวนผู้เข้ารับการตรวจ…' if current_locale == 'th' else 'Preparing cohort figures…' }}</p>
       </div>
     {% endif %}
-    {% if not evidence_only and item.key == 'profile' %}<div id="dashboard-brief-visual"></div>{% endif %}
+    {% with section_key=item.key, section_title=item.title, section_url=item.url, section_trigger=item.trigger, section_loaded=false %}
+      {% include "dashboard/_section.html" %}
+    {% endwith %}
+    {% if not evidence_only and item.key == 'executive' %}
+      <div id="dashboard-brief-visual"></div>
+      <div class="briefing-context">
+        {% include "_organization_scope.html" %}
+      </div>
+    {% endif %}
   {% endfor %}
 </div>
 {% if not evidence_only %}{% include "dashboard/_assistant.html" %}{% endif %}
