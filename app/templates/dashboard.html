@@ -43,7 +43,7 @@
         {% include "_dashboard_years.html" %}
       </div>
     {% endif %}
-    {% if not evidence_only and item.key == 'executive' %}
+    {% if not evidence_only and item.key == 'profile' %}
       <div id="dashboard-cohort" class="briefing-cohort mb-5" aria-live="polite" aria-label="{{ 'ขนาดกลุ่มบุคลากร' if current_locale == 'th' else 'Cohort size' }}">
         <p class="has-text-grey">{{ 'กำลังเตรียมจำนวนผู้เข้ารับการตรวจ…' if current_locale == 'th' else 'Preparing cohort figures…' }}</p>
       </div>

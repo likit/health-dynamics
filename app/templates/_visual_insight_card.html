@@ -3,7 +3,10 @@
   <p class="is-size-7 has-text-grey mb-2">{{ 'หลักฐานประกอบสรุปผู้บริหาร' if current_locale == 'th' else 'EVIDENCE FOR THIS EXECUTIVE SUMMARY' }} · {{ selected_year }}{% if comparison_year %} / {{ comparison_year }}{% endif %}</p>
   <h2 id="visual-insight-title" class="title is-4">{{ 'กราฟอธิบายข้อค้นพบในสรุป' if current_locale == 'th' else 'The summary, explained visually' }}</h2>
   {% if visual is not defined %}
-  <p class="mb-4">{{ 'กำลังเตรียมกราฟที่ AI แนะนำเพื่ออธิบายข้อค้นพบในสรุปนี้…' if current_locale == 'th' else 'Preparing an AI-recommended chart to explain the findings in this summary…' }}</p>
+  <div class="hd-loader hd-loader-panel mb-4" data-insight-loading>
+    {% set message = 'กำลังเตรียมกราฟที่ AI แนะนำ…' if current_locale == 'th' else 'Preparing an AI-recommended chart…' %}
+    {% include "_loader.html" %}
+  </div>
   {% elif visual.selection == 'empty' %}
   <p class="notification is-light">{{ 'ยังไม่มีกราฟที่แสดงได้สำหรับข้อค้นพบในสรุปนี้ โปรดอ่านคำอธิบายในสรุปด้านบน' if current_locale == 'th' else 'No chart can be displayed for the verified findings in this summary. The written explanation remains available above.' }}</p>
   {% else %}
@@ -15,7 +18,7 @@
   </p>
   <form method="get" action="{{ url_for('main.dashboard_visual_insight', organization_id=selected_organization_id) }}" class="mb-4"
         hx-get="{{ url_for('main.dashboard_visual_insight', organization_id=selected_organization_id) }}" hx-trigger="change, submit"
-        hx-target="#visual-insight-card" hx-swap="outerHTML" hx-sync="#visual-insight-card:replace">
+        hx-target="#visual-insight-card" hx-swap="outerHTML" hx-sync="#visual-insight-card:replace" hx-indicator="#visual-insight-loading">
     <input type="hidden" name="year" value="{{ selected_year }}">
     {% if comparison_year %}<input type="hidden" name="previous_year" value="{{ comparison_year }}">{% endif %}
     <input type="hidden" name="lang" value="{{ current_locale }}">
@@ -26,6 +29,11 @@
         {% for item in visual_candidates %}<option value="{{ item.candidate_id }}" {% if item.candidate_id == candidate.candidate_id %}selected{% endif %}>{{ item.option_label }}</option>{% endfor %}
       </select></div></div>
       <div class="control"><button type="submit" class="button is-light">{{ 'แสดง' if current_locale == 'th' else 'View' }}</button></div>
+    </div>
+    <div id="visual-insight-loading" class="htmx-indicator mt-2">
+      {% set message = 'กำลังปรับกราฟ…' if current_locale == 'th' else 'Updating the chart…' %}
+      {% set loader_classes = 'hd-loader hd-loader-compact' %}
+      {% include "_loader.html" %}
     </div>
   </form>
   <p class="has-text-weight-semibold mb-3">{{ 'ข้อค้นพบในสรุป' if current_locale == 'th' else 'Summary finding' }}: {{ candidate.summary_finding }}</p>

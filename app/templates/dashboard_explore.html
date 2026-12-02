@@ -8,6 +8,46 @@
 <section class="mb-5">
   <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ explore_copy.page_kicker }}</p>
   <h1 class="title is-2 mb-3">{{ exploration.title if exploration.available else explore_copy.page_title }}</h1>
+  <form class="mb-4" method="get" action="{{ url_for('main.dashboard_explore') }}">
+    {% if selected_organization_id is not none %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+    <input type="hidden" name="dimension" value="{{ request.args.get('dimension') or 'department' }}">
+    {% if request.args.get('pattern') %}<input type="hidden" name="pattern" value="{{ request.args.get('pattern') }}">{% endif %}
+    <input type="hidden" name="lang" value="{{ current_locale }}">
+    <div class="field is-grouped is-grouped-multiline is-align-items-flex-end">
+      <div class="control">
+        <label class="label" for="explore-screening-measure">{{ 'ตัวชี้วัดคัดกรอง' if current_locale == 'th' else 'Screening indicator' }}</label>
+        <div class="select">
+        <select id="explore-screening-measure" name="metric">
+          {% for metric in screening_metrics %}
+          <option value="{{ metric }}"{% if metric == request.args.get('metric') %} selected{% endif %}>{{ metric_label(metric) }}</option>
+          {% endfor %}
+        </select>
+      </div></div>
+      {% if explore_years %}
+      <div class="control">
+        <label class="label" for="explore-comparison-year">{{ 'ปีที่เปรียบเทียบ' if current_locale == 'th' else 'Comparison year' }}</label>
+        <div class="select">
+          <select id="explore-comparison-year" name="previous_year">
+            {% for option in explore_comparison_options %}
+            <option value="{{ option }}"{% if option == explore_previous_year %} selected{% endif %}{% if option >= explore_year %} disabled hidden{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="control">
+        <label class="label" for="explore-reporting-year">{{ 'ปีที่รายงาน' if current_locale == 'th' else 'Reporting year' }}</label>
+        <div class="select">
+          <select id="explore-reporting-year" name="year">
+            {% for option in explore_years %}
+            <option value="{{ option }}"{% if option == explore_year %} selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      {% endif %}
+      <div class="control"><button type="submit" class="button is-primary">{{ 'แสดง' if current_locale == 'th' else 'View' }}</button></div>
+    </div>
+  </form>
   <div class="box decision-note">
     <p class="mb-0">
       {% if exploration.available %}
@@ -20,13 +60,25 @@
 </section>
 
 {% if exploration.available %}
+{% if exploration.ratio_research_cutoff %}
+<p class="table-caption mb-4">
+  {{ ('อัตราส่วน TG/HDL-C ใช้จุดตัดจากงานวิจัยที่ %.1f (คำนวณจาก mg/dL) โดยแบ่งเป็นสองกลุ่ม คือต่ำกว่าจุดตัด และตั้งแต่จุดตัดขึ้นไป' if current_locale == 'th' else 'TG/HDL-C uses a research cutoff of %.1f (calculated from mg/dL), with two categories: below the cutoff and at or above it.') | format(exploration.ratio_research_cutoff) }}
+  <a href="https://pubmed.ncbi.nlm.nih.gov/14623617/">McLaughlin et al., 2003</a>
+</p>
+{% endif %}
 {% set is_thai = current_locale == 'th' %}
 {% set campus_label = 'วิทยาเขต' if is_thai else 'Campus' %}
 {% set campus_unknown = 'ไม่ระบุวิทยาเขต' if is_thai else 'Campus unspecified' %}
 {% set is_bmi = exploration.metric == 'BMI' %}
-{% set rate_labels = explore_copy.bmi_stages if is_bmi else explore_copy %}
-{% set show_stacked_outcomes = is_bmi and exploration.dimension == 'department' %}
-{% set bmi_outcome_colors = {
+{% set rate_labels = explore_copy.risk_stages %}
+{% set low, high = exploration.priority_risk_thresholds %}
+{% set risk_groups = {
+  'high': ('สัดส่วนความเสี่ยงสูง (>= %s%%)' if is_thai else 'Combined risk ≥ %s%%') | format(high),
+  'middle': ('สัดส่วนความเสี่ยงปานกลาง (%s - %s%%)' if is_thai else 'Combined risk %s–<%s%%') | format(low, high),
+  'low': ('สัดส่วนความเสี่ยงต่ำ (< %s%%)' if is_thai else 'Combined risk < %s%%') | format(low)
+} %}
+{% set show_stacked_outcomes = exploration.dimension in ['department', 'age_group'] %}
+{% set outcome_colors = {
   'persistent_normal_pct': '#2563b8',
   'improving_pct': '#008a85',
   'persistent_borderline_pct': '#e6ac13',
@@ -51,10 +103,10 @@
       <div class="box section-card">
         <p class="explore-pattern-heading">
           <img class="archetype-pattern-icon" src="{{ url_for('static', filename='archetypes/deteriorating.svg') }}" alt="Deteriorating icon">
-          <span class="heading has-text-grey mb-0">{{ rate_labels.deteriorating_pct if is_bmi else explore_copy.summary.deteriorating }}</span>
+          <span class="heading has-text-grey mb-0">{{ rate_labels.deteriorating_pct }}</span>
         </p>
         <p class="title is-5 mb-1">{{ exploration.summary.top_deteriorating_group }}</p>
-        <p class="table-caption mb-0">{{ "%.1f"|format(exploration.summary.top_deteriorating_pct) }}%{% if not is_bmi %} deteriorating{% endif %}</p>
+        <p class="table-caption mb-0">{{ "%.1f"|format(exploration.summary.top_deteriorating_pct) }}%</p>
       </div>
     </div>
     <div class="column is-4-desktop">
@@ -93,44 +145,38 @@
           ('improving_pct', 'improving'),
           ('persistent_normal_pct', 'stable-normal'),
           ('deteriorating_pct', 'deteriorating')
-        ] if is_bmi else [
-          ('persistent_abnormal_pct', 'persistent-abnormal'),
-          ('deteriorating_pct', 'deteriorating'),
-          ('improving_pct', 'improving')
         ] %}
         {% set maxima = {} %}
         {% for key, icon in patterns %}
           {% set _ = maxima.update({key: exploration.results | map(attribute=key) | max}) %}
         {% endfor %}
         <table class="table is-fullwidth is-striped is-hoverable dashboard-table explore-results"
-               {% if exploration.metric == 'BMI' %}aria-describedby="explore-bmi-overlap"{% endif %}>
+               aria-describedby="explore-risk-outcomes-note">
           <thead>
             <tr>
               <th scope="col">{{ exploration.dimension_label }}</th>
               <th scope="col">{{ explore_copy.matched_employees }}</th>
               {% if show_stacked_outcomes %}
-              <th scope="col">{{ 'สัดส่วนผลลัพธ์ BMI' if is_thai else 'BMI outcome mix' }}</th>
+              <th scope="col">{{ 'สัดส่วนผลคัดกรอง' if is_thai else 'Screening outcome mix' }}</th>
               {% endif %}
               {% for key, icon in patterns %}
               <th scope="col">
                 <span class="explore-rate-heading">
                   {% if show_stacked_outcomes %}
-                  <span class="explore-table-outcome-swatch" style="background-color: {{ bmi_outcome_colors[key] }}" aria-hidden="true"></span>
+                  <span class="explore-table-outcome-swatch" style="background-color: {{ outcome_colors[key] }}" aria-hidden="true"></span>
                   {% elif icon %}<img src="{{ url_for('static', filename='archetypes/' ~ icon ~ '.svg') }}" width="28" height="28" alt="">{% endif %}
                   {{ rate_labels[key] }}
                 </span>
               </th>
               {% endfor %}
-              {% if is_bmi %}
               {% for key in ('persistent_borderline_pct', 'persistent_abnormal_pct') %}
               <th scope="col">
                 <span class="explore-rate-heading">
-                  {% if show_stacked_outcomes %}<span class="explore-table-outcome-swatch" style="background-color: {{ bmi_outcome_colors[key] }}" aria-hidden="true"></span>{% endif %}
+                  {% if show_stacked_outcomes %}<span class="explore-table-outcome-swatch" style="background-color: {{ outcome_colors[key] }}" aria-hidden="true"></span>{% endif %}
                   {{ rate_labels[key] }}
                 </span>
               </th>
               {% endfor %}
-              {% endif %}
             </tr>
           </thead>
           <tbody>
@@ -139,7 +185,7 @@
               <th scope="row">
                 {{ row.group }}
                 {% if exploration.dimension == 'department' %}
-                <a class="explore-table-cluster-badge" href="#explore-cluster-{{ row.cluster_number }}">{{ ('กลุ่ม %s' if is_thai else 'Cluster %s') | format(row.cluster_number) }}</a>
+                <a class="explore-table-cluster-badge" href="#explore-cluster-{{ row.cluster_number }}">{{ risk_groups[row.risk_group] }}</a>
                 <small class="explore-campus">{{ campus_label ~ ' · ' ~ (row.campuses | join(', ')) if row.campuses else campus_unknown }}</small>
                 {% endif %}
               </th>
@@ -147,7 +193,7 @@
               {% if show_stacked_outcomes %}
               <td>
                 <div class="explore-outcome-stack" aria-hidden="true">
-                  {% for key, color in bmi_outcome_colors.items() %}
+                  {% for key, color in outcome_colors.items() %}
                   {% if row.outcome_counts[key] %}
                   <span style="--outcome-count: {{ row.outcome_counts[key] }}; background-color: {{ color }}"
                         title="{{ rate_labels[key] }} · {{ '%.1f' | format(row[key]) }}%"></span>
@@ -170,18 +216,14 @@
                 </div>
               </td>
               {% endfor %}
-              {% if is_bmi %}
               <td>{{ "%.1f"|format(row.persistent_borderline_pct) }}%</td>
               <td>{{ "%.1f"|format(row.persistent_abnormal_pct) }}%</td>
-              {% endif %}
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% if exploration.metric == 'BMI' %}
-      <p id="explore-bmi-overlap" class="table-caption mt-3">{{ explore_copy.bmi_overlap_note }}</p>
-      {% endif %}
+      <p id="explore-risk-outcomes-note" class="table-caption mt-3">{{ explore_copy.bmi_overlap_note if is_bmi else ('พนักงานที่จัดเกณฑ์ผลตรวจได้ทั้งสองปีจะถูกนับคนละครั้ง ผลรวมร้อยละอาจต่างจาก 100% เล็กน้อยจากการปัดเศษ' if is_thai else 'Each employee with classifiable results in both years is counted once. Percentages may differ slightly from 100% due to rounding.') }}</p>
     </div>
   </div>
 </section>
@@ -195,10 +237,13 @@
 {% block extra_scripts %}
 {% include "dashboard/_htmx.html" %}
 <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+{% if explore_years %}
+<script defer src="{{ url_for('static', filename='explore-years.js') }}"></script>
+{% endif %}
 {% if exploration.available and exploration.dimension == 'department' %}
 <script defer src="{{ url_for('static', filename='explore-cluster-tooltip.js') }}"></script>
 {% endif %}
-{% if exploration.age_chart and exploration.age_chart.max_total %}
+{% if exploration.age_chart and (exploration.age_chart.max_total or exploration.age_chart.has_risk_counts) %}
 {% include "dashboard/_vega.html" %}
 <script defer src="{{ url_for('static', filename='explore-age-chart.js') }}"></script>
 {% endif %}

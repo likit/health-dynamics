@@ -8,7 +8,7 @@
     <div class="column is-narrow">
       <form method="get" action="{{ url_for('main.dashboard', organization_id=selected_organization_id) }}"
             hx-get="{{ url_for('main.dashboard_health_profile', organization_id=selected_organization_id) }}" hx-trigger="change, submit"
-            hx-target="#health-profile-card" hx-swap="outerHTML" hx-sync="this:replace">
+            hx-target="#health-profile-card" hx-swap="outerHTML" hx-sync="this:replace" hx-indicator="#health-profile-loading">
         <input type="hidden" name="year" value="{{ selected_year }}">
         {% if comparison_year %}<input type="hidden" name="previous_year" value="{{ comparison_year }}">{% endif %}
         <input type="hidden" name="lang" value="{{ current_locale }}">
@@ -21,6 +21,11 @@
           <div class="control"><button class="button is-light" type="submit">{{ 'แสดง' if current_locale == 'th' else 'View' }}</button></div>
         </div>
       </form>
+      <div id="health-profile-loading" class="htmx-indicator mt-2">
+        {% set message = 'กำลังเปลี่ยนมุมมอง…' if current_locale == 'th' else 'Updating the view…' %}
+        {% set loader_classes = 'hd-loader hd-loader-compact' %}
+        {% include "_loader.html" %}
+      </div>
     </div>
   </div>
   <div aria-live="polite">

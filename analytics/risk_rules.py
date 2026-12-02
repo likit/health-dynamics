@@ -32,6 +32,16 @@ THRESHOLD_RULES = {
 HIGHER_IS_BETTER = {"HDL"}
 
 
+def classify_screening_bp(systolic, diastolic):
+    if not all(value is not None and isfinite(value) and value > 0 for value in (systolic, diastolic)):
+        return "unknown"
+    if systolic >= 140 or diastolic >= 90:
+        return "abnormal"
+    if systolic >= 130 or diastolic >= 80:
+        return "borderline"
+    return "normal"
+
+
 def classify_bmi_category(value: float) -> str:
     if not isfinite(value) or value <= 0:
         return "unknown"

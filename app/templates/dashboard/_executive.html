@@ -1,7 +1,6 @@
 <section class="mb-5">
   <div class="card brief-card executive-hero">
     <div class="card-content">
-      <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2"><span class="section-index">01</span> {{ dashboard_copy.brief.section_kicker }}</p>
       <h1 class="title is-2 mb-3">{{ dashboard_copy.brief.section_title }}</h1>
 
       {% if persisted_executive_brief.available %}
@@ -44,9 +43,10 @@
           {% endif %}
           <form class="brief-regenerate-form" method="post" action="{{ section_url }}" hx-post="{{ section_url }}" hx-target="#dashboard-executive" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#executive-brief-loading" hx-request='{"timeout":120000}'>
             <button id="regenerate-executive-brief-button" class="button is-primary is-light" type="submit">{{ dashboard_copy.brief.regenerate }}</button>
-            <span id="executive-brief-loading" class="brief-loading-indicator" role="status" aria-live="polite">
-              <span class="brief-loading-spinner" aria-hidden="true"></span>
-              <span>{{ 'กำลังสร้างสรุปใหม่…' if current_locale == 'th' else 'Generating a new summary…' }}</span>
+            <span id="executive-brief-loading" class="brief-loading-indicator">
+              {% set message = 'กำลังสร้างสรุปใหม่…' if current_locale == 'th' else 'Generating a new summary…' %}
+              {% set loader_classes = 'hd-loader hd-loader-compact' %}
+              {% include "_loader.html" %}
             </span>
           </form>
         </div>

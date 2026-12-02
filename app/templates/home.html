@@ -13,7 +13,7 @@
   <form method="get" action="{{ url_for('main.home') }}" role="search"
         hx-get="{{ url_for('main.home') }}" hx-target="#organization-results"
         hx-trigger="input changed delay:300ms from:#organization-query, submit"
-        hx-sync="this:replace">
+        hx-sync="this:replace" hx-indicator="#organization-search-loading">
     <input type="hidden" name="lang" value="{{ current_locale }}">
     <label class="label" for="organization-query">{{ 'ชื่อหรือรหัสหน่วยงาน' if current_locale == 'th' else 'Organization name or code' }}</label>
     <div class="field is-grouped is-grouped-multiline">
@@ -21,6 +21,11 @@
         <input class="input is-medium" id="organization-query" name="q" type="search" value="{{ search_query }}" placeholder="{{ 'เช่น คณะวิทยาศาสตร์' if current_locale == 'th' else 'For example, คณะวิทยาศาสตร์ or MU' }}">
       </div>
       <div class="control"><button class="button is-primary is-medium" type="submit">{{ 'ค้นหา' if current_locale == 'th' else 'Search' }}</button></div>
+      <div id="organization-search-loading" class="htmx-indicator">
+        {% set message = 'กำลังค้นหาหน่วยงาน…' if current_locale == 'th' else 'Searching organizations…' %}
+        {% set loader_classes = 'hd-loader hd-loader-compact' %}
+        {% include "_loader.html" %}
+      </div>
     </div>
   </form>
   <div id="organization-results" class="mt-5" role="status" aria-live="polite" aria-atomic="true">

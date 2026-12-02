@@ -1,0 +1,4 @@
+<div class="{{ loader_classes if loader_classes is defined else 'hd-loader' }}" role="status" aria-live="polite" aria-atomic="true">
+  <canvas aria-hidden="true" width="204" height="204"></canvas>
+  <span>{{ message if message is defined else ('กำลังเตรียมข้อมูล…' if current_locale == 'th' else 'Preparing data…') }}</span>
+</div>

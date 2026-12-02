@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 from datetime import datetime, UTC
+from math import hypot, isfinite, sqrt
 from zoneinfo import ZoneInfo
 import json
 import re
@@ -11,7 +12,7 @@ from flask import Blueprint, abort, current_app, has_request_context, jsonify, r
 from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
 from app.health_dynamics.executive_briefs import load_or_create_executive_brief
-from app.health_dynamics.explorations import build_exploration_context
+from app.health_dynamics.explorations import EXPLORE_SCREENING_METRICS, build_exploration_context
 from app.health_dynamics.person_summaries import load_or_create_person_health_summary
 from app.health_dynamics.localization import (
     build_dashboard_copy,
@@ -33,7 +34,7 @@ from analytics.organization_scope import snapshot_scope, measurement_scope, traj
 from analytics.visual_insights import build_summary_visual_candidates, select_visual_insight
 from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
 from analytics.narrative_generator import generate_executive_summary
-from analytics.risk_rules import BMI_NORMAL_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_status
+from analytics.risk_rules import BMI_NORMAL_MIN, BMI_OBESITY_MIN, BMI_OVERWEIGHT_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_screening_bp, classify_status
 from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements
 from app.models import (
     DimCampus,
@@ -143,6 +144,109 @@ def dashboard_health_profile():
     _, year, previous = dashboard_year_scope()
     return render_template("_health_profile_card.html", health_profile=health_profile_context(),
         selected_year=year, comparison_year=previous)
+
+
+@main_bp.route("/dashboard/ncd-screening")
+def dashboard_ncd_screening():
+    _, year, previous = dashboard_year_scope()
+    return redirect(url_for("main.dashboard", year=year, previous_year=previous,
+        organization_id=selected_organization_key(), lang=get_current_locale(), _anchor="dashboard-ncd-screening"))
+
+
+def build_ncd_screening_results(year, previous, organization_key):
+    minimum = current_app.config.get("MIN_CELL_SIZE", 5)
+    results = []
+    for selected in (previous, year):
+        if selected is None:
+            continue
+        snapshots = load_latest_snapshots(selected, organization_key)
+        codes = ["Gluc", "Waistline"] if selected >= 2026 else ["Gluc"]
+        measurements = load_latest_measurements(codes, selected, organization_key)
+        glucose = []
+        pressure = []
+        pressure_at_risk = []
+        bmi = []
+        waist = 0
+        overlap = Counter()
+        for person, snapshot in snapshots.items():
+            bmi_valid = snapshot.bmi is not None and isfinite(snapshot.bmi) and snapshot.bmi > 0
+            if bmi_valid:
+                bmi.append(snapshot.bmi)
+            value = measurements.get((person, "Gluc"))
+            glucose_valid = value is not None and isfinite(value) and value > 0
+            if glucose_valid:
+                glucose.append(value)
+            systolic, diastolic = snapshot.systolic_bp, snapshot.diastolic_bp
+            pressure_status = classify_screening_bp(systolic, diastolic)
+            pressure_valid = pressure_status != "unknown"
+            high_pressure = pressure_status == "abnormal"
+            at_risk_pressure = pressure_status == "borderline"
+            if pressure_valid:
+                pressure.append(high_pressure)
+                pressure_at_risk.append(at_risk_pressure)
+            if bmi_valid and glucose_valid and pressure_valid:
+                region = (100 <= value <= 125) + 2 * at_risk_pressure + 4 * (snapshot.bmi >= BMI_OVERWEIGHT_MIN)
+                overlap[region] += 1
+            value = measurements.get((person, "Waistline"))
+            if value is not None and isfinite(value) and value > 0:
+                waist += 1
+        total = len(snapshots)
+        indicators = {}
+        for key, flags in (
+            ("prediabetes", [100 <= value <= 125 for value in glucose]),
+            ("glucose", [value >= 126 for value in glucose]),
+            ("pressure_at_risk", pressure_at_risk),
+            ("pressure", pressure),
+            ("bmi", [value >= BMI_OVERWEIGHT_MIN for value in bmi]),
+            ("bmi_obesity", [value >= BMI_OBESITY_MIN for value in bmi]),
+        ):
+            valid, flagged = len(flags), sum(flags)
+            suppressed = any(0 < count < minimum for count in (valid, total - valid, flagged, valid - flagged))
+            indicators[key] = None if suppressed else {"valid": valid, "flagged": flagged}
+        overlap_total = sum(overlap.values())
+        overlap_suppressed = any(0 < count < minimum for count in (*overlap.values(), total - overlap_total))
+        results.append(dict(year=selected, total=total if total >= minimum or not total else None,
+            indicators=indicators, waist_is_baseline=selected >= 2026,
+            overlap_total=overlap_total,
+            overlap_counts=None if overlap_suppressed else [overlap[region] for region in range(8)],
+            overlap_set_totals=None if overlap_suppressed else [
+                sum(count for region, count in overlap.items() if region & bit) for bit in (1, 2, 4)
+            ],
+            waist_count=None if any(0 < count < minimum for count in (waist, total - waist)) else waist))
+    return results
+
+
+def layout_ncd_venn(set_totals, scale_limit=None):
+    """Scale set areas by their totals and position the exclusive region counts."""
+    radii = [sqrt(total) for total in set_totals]
+    if not any(radii):
+        return [], {}, None
+    overlap = min(radius for radius in radii if radius) * .5
+    directions = ((-sqrt(3) / 2, -.5), (sqrt(3) / 2, -.5), (0, 1))
+    circles = [
+        (dx * (radius - overlap), dy * (radius - overlap), radius)
+        for (dx, dy), radius in zip(directions, radii)
+    ]
+    visible = [(x, y, radius) for x, y, radius in circles if radius]
+    left = min(x - radius for x, _, radius in visible)
+    top = min(y - radius for _, y, radius in visible)
+    width = max(x + radius for x, _, radius in visible) - left
+    height = max(y + radius for _, y, radius in visible) - top
+    scale = min(92 / max(width, height), scale_limit) if scale_limit is not None else 92 / max(width, height)
+    x_offset = (100 - width * scale) / 2
+    y_offset = (100 - height * scale) / 2
+    scaled = [((x - left) * scale + x_offset, (y - top) * scale + y_offset, radius * scale)
+              for x, y, radius in circles]
+
+    positions = {}
+    for x in range(4, 97):
+        for y in range(4, 97):
+            boundaries = [radius - hypot(x - cx, y - cy) for cx, cy, radius in scaled]
+            mask = sum(bit for bit, distance in zip((1, 2, 4), boundaries) if distance > 0)
+            gap = min(abs(distance) for distance in boundaries)
+            if mask and (mask not in positions or gap > positions[mask][0]):
+                positions[mask] = (gap, x, y)
+    return scaled, positions, scale
 
 
 @main_bp.route("/dashboard/visual-insight", methods=["GET", "POST"])
@@ -261,6 +365,7 @@ def organization_detail(organization_key):
 
 DASHBOARD_SECTION_TEMPLATES = {
     "demographics": "dashboard/_demographics.html", "executive": "dashboard/_executive.html", "profile": "_health_profile_card.html",
+    "ncd-screening": "dashboard/_ncd_screening.html",
     "archetypes": "dashboard/_archetypes.html", "participation": "dashboard/_participation.html",
     "indicators": "dashboard/_indicators.html", "trends": "dashboard/_trends.html",
     "movement": "dashboard/_movement.html", "forecast": "dashboard/_forecast.html", "quality": "dashboard/_quality.html",
@@ -279,7 +384,8 @@ def dashboard_shell_context(evidence_only=False):
         indicators="ตัวชี้วัดสุขภาพ" if locale == "th" else "Health Indicators",
         trends="แนวโน้มระหว่างปี" if locale == "th" else "Trend Charts", movement="Health Movement Analysis",
         forecast="การคาดการณ์" if locale == "th" else "Forecast", quality=copy["data_quality"]["title"])
-    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "executive", "profile", "archetypes")
+    titles["ncd-screening"] = "ผลคัดกรองความเสี่ยงโรคไม่ติดต่อ" if locale == "th" else "Noncommunicable disease screening results"
+    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "profile", "ncd-screening", "executive", "archetypes")
     def section_url(key):
         return url_for("main.dashboard_section", section_key=key, year=year, previous_year=previous,
             organization_id=organization_key, department=request.args.get("department"), lang=locale,
@@ -288,7 +394,7 @@ def dashboard_shell_context(evidence_only=False):
     return dict(available_years=years, selected_year=year, comparison_year=previous,
         participation_department=request.args.get("department"), dashboard_copy=copy, evidence_only=evidence_only,
         dashboard_sections=[dict(key=key, title=titles[key], url=section_url(key),
-            trigger="load" if key in ("demographics", "executive", "profile") else "revealed once") for key in keys],
+            trigger="load" if key in ("demographics", "ncd-screening", "executive", "profile") else "revealed once") for key in keys],
         section_titles=titles, section_urls={key: section_url(key) for key in DASHBOARD_SECTION_TEMPLATES})
 
 
@@ -410,6 +516,17 @@ def dashboard_section(section_key):
         ]
     elif section_key == "profile":
         context["health_profile"] = health_profile_context()
+    elif section_key == "ncd-screening":
+        results = build_ncd_screening_results(year, previous, organization_key)
+        layouts = [layout_ncd_venn(row["overlap_set_totals"]) if row["overlap_set_totals"] is not None else ([], {}, None)
+                   for row in results]
+        common_scale = min((scale for _, _, scale in layouts if scale is not None), default=None)
+        for row, (circles, positions, scale) in zip(results, layouts):
+            if scale is not None and scale != common_scale:
+                circles, positions, _ = layout_ncd_venn(row["overlap_set_totals"], common_scale)
+            row.update(venn_circles=circles, venn_positions=positions)
+        context.update(results=results,
+            bmi_screening_threshold=BMI_OVERWEIGHT_MIN, bmi_obesity_threshold=BMI_OBESITY_MIN)
     elif section_key == "archetypes":
         from analytics.yoy_brief import load_snapshot_population
         context["archetype_summary"] = build_archetype_qa_summary(year=year,
@@ -463,6 +580,7 @@ def dashboard_regenerate_executive_brief():
 @main_bp.route("/dashboard/explore")
 def dashboard_explore():
     locale = get_current_locale()
+    organization_key = selected_organization_key()
     year = request.args.get("year", type=int)
     previous = request.args.get("previous_year", type=int)
     if "year" not in request.args and "previous_year" not in request.args and session.get("dashboard_years"):
@@ -470,7 +588,7 @@ def dashboard_explore():
     exploration = build_exploration_context(
         year=year,
         previous_year=previous,
-        organization_key=selected_organization_key(),
+        organization_key=organization_key,
         metric=request.args.get("metric", type=str),
         dimension=request.args.get("dimension", type=str),
         pattern=request.args.get("pattern", type=str),
@@ -501,10 +619,24 @@ def dashboard_explore():
         if load_brief and request.headers.get("HX-Request") == "true"
         else "dashboard_explore.html"
     )
+    explore_years = load_available_years(organization_key=organization_key) if template == "dashboard_explore.html" else []
+    reporting_years = explore_years[1:]
+    form_year = exploration.get("year", year)
+    if reporting_years and form_year not in reporting_years:
+        form_year = reporting_years[-1]
+    comparison_years = [option for option in explore_years if form_year is not None and option < form_year]
+    form_previous = exploration.get("previous_year", previous)
+    if comparison_years and form_previous not in comparison_years:
+        form_previous = comparison_years[-1]
     return render_template(
         template,
         exploration=exploration,
         exploration_brief=exploration_brief,
+        screening_metrics=EXPLORE_SCREENING_METRICS,
+        explore_years=reporting_years,
+        explore_comparison_options=explore_years[:-1],
+        explore_year=form_year,
+        explore_previous_year=form_previous,
         exploration_brief_url=url_for("main.dashboard_explore", brief=1, lang=locale, year=year, previous_year=previous, **scope),
         explore_copy=build_explore_copy(locale=locale),
     ), {"Cache-Control": "no-store", "Vary": "HX-Request"}

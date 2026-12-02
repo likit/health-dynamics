@@ -81,6 +81,21 @@
       .dataTables_wrapper .dataTables_length select {
         border-radius: 0.75rem;
       }
+
+      .hd-loader {
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+        margin: 0;
+        color: #22443f;
+        font: 500 14px/1.5 system-ui, sans-serif;
+      }
+      .hd-loader canvas { display: block; width: 68px; height: 68px; }
+      .hd-loader-compact { grid-auto-flow: column; grid-auto-columns: max-content; align-items: center; justify-content: start; gap: .55rem; }
+      .hd-loader-compact canvas { width: 42px; height: 42px; }
+      .hd-loader-panel { min-height: 180px; padding: 1.5rem; border: 1px solid rgba(120, 183, 178, .3); border-radius: 1rem; background: #f4f9f8; }
+      .htmx-indicator { display: none; }
+      .htmx-indicator.htmx-request { display: block; }
     </style>
     {% block extra_head %}{% endblock %}
   </head>
@@ -134,6 +149,7 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bulma.min.js"></script>
+    <script src="{{ url_for('static', filename='loader.js') }}" defer></script>
     {% block extra_scripts %}{% endblock %}
   </body>
 </html>

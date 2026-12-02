@@ -1,0 +1,86 @@
+{% set thai = current_locale == 'th' %}
+{% set measures = [
+  ('prediabetes', 'น้ำตาลขณะอดอาหาร 100–125 mg/dL (ภาวะก่อนเบาหวาน)' if thai else 'Fasting glucose 100–125 mg/dL (prediabetes)'),
+  ('glucose', 'น้ำตาลขณะอดอาหาร ≥ 126 mg/dL' if thai else 'Fasting glucose ≥126 mg/dL'),
+  ('pressure_at_risk', 'กลุ่มเสี่ยงความดันโลหิตสูง (BP at risk) · 130–139/80–89 mmHg' if thai else 'BP at risk · 130–139/80–89 mmHg'),
+  ('pressure', 'ความดันตัวบน ≥ 140 หรือตัวล่าง ≥ 90 mmHg' if thai else 'Systolic BP ≥140 or diastolic BP ≥90 mmHg'),
+  ('bmi', ('ดัชนีมวลกาย ≥ %g kg/m² (น้ำหนักเกิน)' if thai else 'BMI ≥ %g kg/m²') | format(bmi_screening_threshold)),
+  ('bmi_obesity', ('ดัชนีมวลกาย ≥ %g kg/m² (โรคอ้วน)' if thai else 'BMI ≥ %g kg/m²') | format(bmi_obesity_threshold))
+] %}
+<section class="box section-card mb-5">
+  <h2 class="title is-3 mb-3">{{ section_title }}</h2>
+  <p class="table-caption mb-4">{{ 'ผลคัดกรองเบื้องต้นของผู้เข้ารับการตรวจในแต่ละปี ร้อยละคิดจากผู้ที่มีผลตรวจใช้ได้สำหรับรายการนั้น' if thai else 'Screening findings among checkup participants in each year. Percentages use participants with valid results for the relevant measure.' }}</p>
+  <figure class="ncd-percentage-chart mb-5">
+    <figcaption class="title is-5 mb-3">{{ 'ร้อยละของผู้มีผลตรวจถึงเกณฑ์' if thai else 'Percentage meeting each screening threshold' }}</figcaption>
+    <div class="ncd-percentage-axis" aria-hidden="true">
+      <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+    </div>
+    {% for key, label in measures %}
+    <div class="ncd-percentage-group">
+      <h3>{{ label }}</h3>
+      {% for result in results %}
+      {% set indicator = result.indicators[key] %}
+      <div class="ncd-percentage-row{% if result.year == selected_year %} is-reporting-year{% endif %}">
+        <span>{{ result.year }}</span>
+        {% if indicator is not none and indicator.valid %}
+        {% set percent = 100 * indicator.flagged / indicator.valid %}
+        <span class="ncd-percentage-track" aria-hidden="true"><span style="width: {{ percent }}%"></span></span>
+        <strong>{{ '%.1f' | format(percent) }}%</strong>
+        {% else %}
+        <span class="table-caption">{{ ('ปกปิดจำนวนกลุ่มย่อย' if thai else 'Suppressed') if indicator is none else ('ไม่มีผลที่ใช้ได้' if thai else 'No valid results') }}</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </figure>
+  <details class="mb-3">
+    <summary class="has-text-weight-semibold">{{ 'ดูตารางผลคัดกรอง' if thai else 'View screening results table' }}</summary>
+  <div class="table-container mt-3">
+    <table class="table is-fullwidth">
+      <thead><tr>
+        <th scope="col">{{ 'รายการคัดกรอง' if thai else 'Screening measure' }}</th>
+        {% for result in results %}<th scope="col">{{ result.year }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        <tr>
+          <th scope="row">{{ 'ผู้เข้ารับการตรวจ' if thai else 'Checkup participants' }}</th>
+          {% for result in results %}<td>{{ '{:,}'.format(result.total) if result.total is not none else '—' }}</td>{% endfor %}
+        </tr>
+        {% for key, label in measures %}
+        <tr>
+          <th scope="row">{{ label }}</th>
+          {% for result in results %}
+          {% set indicator = result.indicators[key] %}
+          <td>
+            {% if indicator is none %}{{ 'ปกปิดจำนวนกลุ่มย่อย' if thai else 'Suppressed' }}
+            {% elif indicator.valid %}
+            <strong>{{ '%.1f' | format(100 * indicator.flagged / indicator.valid) }}%</strong>
+            <br><small>{{ ('พบผลถึงเกณฑ์ %s คน จากผู้มีผลตรวจใช้ได้ %s คน' if thai else '%s met the threshold out of %s with valid results') | format('{:,}'.format(indicator.flagged), '{:,}'.format(indicator.valid)) }}</small>
+            {% else %}{{ 'ไม่มีผลที่ใช้ได้' if thai else 'No valid results' }}{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+        <tr>
+          <th scope="row">{{ 'ผู้ที่มีบันทึกรอบเอว · เริ่มรายงานปี 2026' if thai else 'Participants with waist recorded · 2026 baseline' }}</th>
+          {% for result in results %}
+          <td>
+            {% if not result.waist_is_baseline %}{{ 'ก่อนปีฐาน' if thai else 'Before baseline' }}
+            {% elif result.waist_count is none %}{{ 'ปกปิดจำนวนกลุ่มย่อย' if thai else 'Suppressed' }}
+            {% else %}{{ '{:,}'.format(result.waist_count) }}{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  </details>
+  <p class="table-caption mb-2">{{ 'ผู้ที่มี BMI ≥ 25 รวมอยู่ในกลุ่ม BMI ≥ 23 ด้วย' if thai else 'Participants with BMI ≥ 25 are also counted in the BMI ≥ 23 row.' }}</p>
+  {% if selected_year == 2026 or comparison_year == 2026 %}
+  <p class="has-text-warning-dark is-size-7 mb-2">{{ 'ข้อมูลปี 2026 เป็นข้อมูลบางส่วนถึงวันที่ 1 ตุลาคม' if thai else 'The 2026 extract is partial through October 1.' }}</p>
+  {% endif %}
+  <p class="table-caption">{{ 'ระบบถือว่าผลกลูโคสเป็นผลขณะอดอาหาร ผลถึงเกณฑ์ควรได้รับการตรวจยืนยัน ส่วนรอบเอวแสดงจำนวนผู้ที่มีบันทึก' if thai else 'Glucose is treated as fasting. Results meeting the thresholds require clinical confirmation. The waist baseline shows the number with a recorded measurement.' }}</p>
+  <p class="table-caption mt-2"><a href="https://doi.org/10.2337/dc26-s002">ADA Standards of Care 2026</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/41728364/">{{ 'แนวทางสมาคมความดันโลหิตสูงแห่งประเทศไทย' if thai else 'Thai Hypertension Society guidelines' }}</a></p>
+</section>
+{% include "dashboard/_ncd_overlap.html" %}

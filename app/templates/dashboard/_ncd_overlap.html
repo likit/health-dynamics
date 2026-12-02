@@ -1,0 +1,63 @@
+{% set labels = [
+  'น้ำตาลขณะอดอาหาร 100–125 mg/dL (ภาวะก่อนเบาหวาน)' if thai else 'Fasting glucose 100–125 mg/dL (prediabetes)',
+  'กลุ่มเสี่ยงความดันโลหิตสูง (BP at risk) · 130–139/80–89 mmHg' if thai else 'BP at risk · 130–139/80–89 mmHg',
+  ('ดัชนีมวลกาย ≥ %g kg/m²' if thai else 'BMI ≥ %g kg/m²') | format(bmi_screening_threshold)
+] %}
+<section class="box section-card mb-5" aria-labelledby="ncd-overlap-title">
+  <h2 id="ncd-overlap-title" class="title is-4 mb-2">{{ 'ผลคัดกรองที่พบร่วมกัน' if thai else 'Overlapping screening findings' }}</h2>
+  <p class="table-caption mb-3">{{ 'นับเฉพาะผู้ที่มีผลตรวจใช้ได้ครบทั้งสามรายการ ผลถึงเกณฑ์เป็นผลคัดกรองเบื้องต้น' if thai else 'Includes participants with valid results for all three measures. Thresholds indicate screening findings.' }}</p>
+  <div class="ncd-venn-years">
+  {% for overlap in results %}
+  <section aria-labelledby="ncd-overlap-year-{{ overlap.year }}">
+  <h3 id="ncd-overlap-year-{{ overlap.year }}" class="title is-5 mb-2">{{ overlap.year }}</h3>
+  {% if overlap.overlap_counts is none %}
+  <p>{{ 'ปกปิดแผนภาพเนื่องจากบางกลุ่มมีจำนวนน้อย' if thai else 'Diagram hidden because some groups are too small.' }}</p>
+  {% elif not overlap.overlap_total %}
+  <p>{{ 'ไม่มีผู้ที่มีผลตรวจใช้ได้ครบทั้งสามรายการ' if thai else 'No participants have valid results for all three measures.' }}</p>
+  {% else %}
+  <figure class="ncd-venn-figure">
+    {% if overlap.venn_circles %}
+    <div class="ncd-venn" aria-hidden="true">
+      {% for x, y, radius in overlap.venn_circles %}
+      {% if radius %}
+      <span class="ncd-venn-circle ncd-venn-{{ ['glucose', 'pressure', 'bmi'][loop.index0] }}"
+            style="left: {{ x }}%; top: {{ y }}%; width: {{ 2 * radius }}%"></span>
+      {% endif %}
+      {% endfor %}
+      {% for region, (clearance, x, y) in overlap.venn_positions.items() %}
+      {% set count = overlap.overlap_counts[region] %}
+      {% if count and clearance >= (2 if count < 100 else 3) %}
+      <strong class="ncd-venn-count{% if clearance < 3 %} is-compact{% endif %}" style="left: {{ x }}%; top: {{ y }}%">{{ '{:,}'.format(count) }}</strong>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    <figcaption>
+      <ul class="ncd-venn-key">
+        {% for color in ['glucose', 'pressure', 'bmi'] %}
+        <li>
+          <span class="ncd-venn-swatch ncd-venn-{{ color }}" aria-hidden="true"></span>
+          <span>{{ labels[loop.index0] }} · <strong>{{ '{:,}'.format(overlap.overlap_set_totals[loop.index0]) }}</strong> {{ 'คน' if thai else 'people' }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="table-caption mt-2">{{ 'ผลตรวจครบ' if thai else 'Complete results' }} · {{ '{:,}'.format(overlap.overlap_total) }} · {{ 'ไม่ถึงเกณฑ์ทั้งสามรายการ' if thai else 'Below all three thresholds' }} · {{ '{:,}'.format(overlap.overlap_counts[0]) }}</p>
+    </figcaption>
+  </figure>
+  <details class="mt-3">
+    <summary>{{ 'ดูจำนวนคนในแต่ละกลุ่ม' if thai else 'View counts for each combination' }}</summary>
+    <dl class="ncd-venn-combinations mt-2">
+      {% for region, included in [(1,[0]), (2,[1]), (4,[2]), (3,[0,1]), (5,[0,2]), (6,[1,2]), (7,[0,1,2])] %}
+      <div>
+        <dt>{% for index in included %}{{ labels[index] }}{% if not loop.last %} + {% endif %}{% endfor %}{% if region != 7 %} {{ '(เฉพาะรายการที่ระบุ)' if thai else '(only)' }}{% endif %}</dt>
+        <dd>{{ '{:,}'.format(overlap.overlap_counts[region]) }}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+  </section>
+  {% endfor %}
+  </div>
+  <p class="table-caption mt-3">{{ 'ขนาดวงกลมใช้มาตราส่วนเดียวกันทุกปีและแปรตามจำนวนผู้ถึงเกณฑ์ในแต่ละรายการ จำนวนในส่วนที่ซ้อนกันให้ดูจากตัวเลข' if thai else 'Circle areas use the same scale across years and represent the number meeting each threshold. Read overlap counts from the labels or details.' }}</p>
+</section>

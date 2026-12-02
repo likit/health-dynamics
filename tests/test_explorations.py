@@ -167,7 +167,7 @@ class ExplorationTestCase(unittest.TestCase):
         self.assertEqual(
             set(first_row),
             {"group", "paired_n", "persistent_abnormal_pct", "deteriorating_pct", "improving_pct",
-             "persistent_normal_pct", "persistent_borderline_pct"},
+             "persistent_normal_pct", "persistent_borderline_pct", "outcome_counts"},
         )
         self.assertEqual(first_row["persistent_abnormal_pct"], 100)
         self.assertEqual(first_row["persistent_normal_pct"], 0)

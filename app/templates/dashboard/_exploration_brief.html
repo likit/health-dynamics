@@ -7,7 +7,8 @@
 
       {% if exploration_brief is none %}
       <div data-section-loading>
-        <p role="status">{{ explore_copy.brief_loading }}</p>
+        {% set message = explore_copy.brief_loading %}
+        {% include "_loader.html" %}
         <noscript><a href="{{ exploration_brief_url }}">{{ explore_copy.brief_title }}</a></noscript>
       </div>
       <div data-section-error hidden>

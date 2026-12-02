@@ -200,10 +200,10 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
             },
             "grouped_results": "Grouped Results",
             "highest_rate": "Highest",
-            "bmi_stages": {
+            "risk_stages": {
                 "improving_pct": "Moved to a lower-risk stage",
                 "persistent_normal_pct": "Normal in both years",
-                "persistent_borderline_pct": "Overweight in both years",
+                "persistent_borderline_pct": "At risk in both years",
                 "deteriorating_pct": "Moved to a higher-risk stage",
                 "persistent_abnormal_pct": "Abnormal in both years",
             },
@@ -460,7 +460,7 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
             },
             "grouped_results": "ผลลัพธ์แบบกลุ่ม",
             "highest_rate": "สูงสุด",
-            "bmi_stages": {
+            "risk_stages": {
                 "improving_pct": "ย้ายไปเกณฑ์ที่เสี่ยงน้อยลง",
                 "persistent_normal_pct": "อยู่ในเกณฑ์ปกติทั้งสองปี",
                 "persistent_borderline_pct": "อยู่ในเกณฑ์เสี่ยงทั้งสองปี",
@@ -830,8 +830,8 @@ def build_explore_copy(*, locale: str | None = None) -> dict[str, Any]:
         },
         "grouped_results": translate("explore.grouped_results", locale=active_locale),
         "highest_rate": translate("explore.highest_rate", locale=active_locale),
-        "bmi_stages": {
-            key: translate(f"explore.bmi_stages.{key}", locale=active_locale)
+        "risk_stages": {
+            key: translate(f"explore.risk_stages.{key}", locale=active_locale)
             for key in ("improving_pct", "persistent_normal_pct", "deteriorating_pct",
                         "persistent_borderline_pct", "persistent_abnormal_pct")
         },

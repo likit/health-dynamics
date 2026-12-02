@@ -11,13 +11,13 @@ if (ageLimit) {
     age_band: `${band.start}–${band.upper}`,
     year: String(point.year),
   })));
-  let view;
+  const views = [];
   const update = () => {
     output.value = ageLimit.value;
     for (const row of rows) {
       row.hidden = Number(row.dataset.ageUpper) > ageLimit.valueAsNumber;
     }
-    if (view) view.signal("ageLimit", ageLimit.valueAsNumber).runAsync();
+    for (const view of views) view.signal("ageLimit", ageLimit.valueAsNumber).runAsync();
   };
   ageLimit.addEventListener("input", update);
   update();
@@ -52,13 +52,48 @@ if (ageLimit) {
           {field: "cumulative", title: countTitle, format: "d"},
         ],
       },
-      config: {font: "Noto Sans Thai, sans-serif", view: {stroke: null}, legend: {orient: "top"}},
+      config: {
+        font: "Noto Sans Thai, sans-serif",
+        view: {stroke: null},
+        axis: {labelFontSize: 14, titleFontSize: 15},
+        legend: {orient: "top", labelFontSize: 14, titleFontSize: 15},
+      },
     };
-    const plot = chart.querySelector("[data-age-line-chart]");
-    window.vegaEmbed(plot, spec, {actions: false, renderer: "svg"}).then(result => {
-      view = result.view;
-      update();
-      chart.querySelector("[data-age-details]").open = false;
-    }).catch(() => plot.replaceChildren());
+    const embed = (plot, chartSpec) => {
+      if (!plot) return;
+      window.vegaEmbed(plot, chartSpec, {actions: false, renderer: "svg"}).then(result => {
+        views.push(result.view);
+        update();
+        chart.querySelector("[data-age-details]").open = false;
+      }).catch(() => plot.replaceChildren());
+    };
+    embed(chart.querySelector("[data-age-line-chart]"), spec);
+    const categories = data.risk_categories;
+    const riskPoints = data.bands.flatMap(band => categories.map(({key, label}, order) => ({
+      upper: band.upper,
+      age_band: `${band.start}–${band.upper}`,
+      outcome: label,
+      order,
+      count: band.risk_counts[key],
+    })));
+    const peopleTitle = thai ? "จำนวนคน" : "People";
+    const outcomeTitle = thai ? "ผลลัพธ์" : "Outcome";
+    embed(chart.querySelector("[data-age-risk-chart]"), {
+      ...spec,
+      data: {values: riskPoints},
+      mark: {type: "bar", cornerRadiusTopLeft: 12, cornerRadiusTopRight: 12},
+      encoding: {
+        x: spec.encoding.x,
+        y: {field: "count", type: "quantitative", title: peopleTitle, stack: "zero", axis: {tickMinStep: 1}},
+        color: {field: "outcome", type: "nominal", title: outcomeTitle,
+          scale: {domain: categories.map(item => item.label), range: categories.map(item => item.color)}},
+        order: {field: "order", type: "ordinal"},
+        tooltip: [
+          {field: "age_band", title: ageTitle},
+          {field: "outcome", title: outcomeTitle},
+          {field: "count", title: peopleTitle, format: "d"},
+        ],
+      },
+    });
   }
 }
