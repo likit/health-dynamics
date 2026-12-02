@@ -29,6 +29,68 @@
   .matrix-cell {
     min-width: 110px;
   }
+
+  .forecast-transition-plot { overflow-x: auto; }
+  .forecast-transition-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 1.25rem; }
+  @media (min-width: 64rem) {
+    .forecast-transition-layout { grid-template-columns: minmax(0, 3fr) minmax(14rem, 1fr); }
+  }
+  .forecast-transition-plot > svg { display: block; width: clamp(35rem, 100%, 50rem); height: auto; margin-inline: auto; }
+  .forecast-transition text { text-anchor: middle; dominant-baseline: middle; font-variant-numeric: tabular-nums; }
+  .forecast-transition-edge text { font-size: 20px; font-weight: 650; }
+  .forecast-transition-state { font-size: 20px; font-weight: 700; }
+  .forecast-population-count { font-size: 17px; font-weight: 650; }
+  .forecast-outcomes { padding: 1rem; border: 1px solid #d9e3e4; border-radius: .75rem; background: #f7faf9; }
+  .forecast-risk-group { display: inline-flex; align-items: center; padding: .3rem .65rem; border-radius: 99px; background: #e8eef7; color: #244f8f; font-weight: 700; }
+  .forecast-risk-group[data-risk-level="moderate"] { background: #fff2cf; color: #805500; }
+  .forecast-risk-group[data-risk-level="high"] { background: #fde4e7; color: #9e1b36; }
+  .forecast-outcome-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; }
+  .forecast-outcome-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .15rem .5rem; font-size: .85rem; }
+  .forecast-outcome-label strong { font-variant-numeric: tabular-nums; }
+  .forecast-outcome-track { display: flex; height: .85rem; overflow: hidden; border-radius: 99px; background: #e0e8e8; }
+  .forecast-outcome-track span { flex: 0 0 auto; width: 0; height: 100%; background: var(--outcome-color); }
+  .forecast-outcome-swatch { display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .35rem; border-radius: 50%; background: var(--outcome-color); }
+  .forecast-population-timeline {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(2.4rem, 1fr));
+    max-width: 50rem;
+    overflow-x: auto;
+    list-style: none;
+    padding-inline-start: 0;
+    text-align: center;
+    font-size: .8rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .forecast-population-timeline li { position: relative; padding-top: 1.15rem; color: #52616c; }
+  .forecast-population-timeline li::before {
+    content: "";
+    position: absolute;
+    inset: .43rem 0 auto;
+    border-top: 2px solid #cddbdc;
+  }
+  .forecast-population-timeline li:first-child::before { left: 50%; }
+  .forecast-population-timeline li:last-child::before { right: 50%; }
+  .forecast-population-timeline li::after {
+    content: "";
+    position: absolute;
+    top: .25rem;
+    left: 50%;
+    width: .45rem;
+    height: .45rem;
+    translate: -50%;
+    border-radius: 50%;
+    background: #879b9d;
+  }
+  .forecast-population-timeline [aria-current="step"] { color: #075e62; font-weight: 700; }
+  .forecast-population-timeline [aria-current="step"]::after {
+    top: .12rem;
+    width: .72rem;
+    height: .72rem;
+    background: #087b8e;
+    box-shadow: 0 0 0 3px #d8eeed;
+  }
+  [data-population-motion] .forecast-person > * { stroke: white; stroke-width: 1px; paint-order: stroke fill; }
+  [data-population-controls][hidden] { display: none; }
 </style>
 {% endblock %}
 
@@ -129,6 +191,8 @@
   </div>
 </section>
 
+{% include "_forecast_transition_diagram.html" %}
+
 <section class="columns is-variable is-4">
   <div class="column is-7-desktop">
     <div class="box">
@@ -182,6 +246,7 @@
 
 {% block extra_scripts %}
 {% if forecast_rows %}
+<script defer src="{{ url_for('static', filename='forecast-population.js') }}"></script>
 <script>
   $(function () {
     $("#forecast-summary-table").DataTable({
