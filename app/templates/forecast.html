@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Forecast | Health Dynamics{% endblock %}
+{% block title %}{{ forecast_copy.title }} | Health Dynamics{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -37,11 +37,14 @@
   }
   .forecast-transition-plot > svg { display: block; width: clamp(35rem, 100%, 50rem); height: auto; margin-inline: auto; }
   .forecast-transition text { text-anchor: middle; dominant-baseline: middle; font-variant-numeric: tabular-nums; }
-  .forecast-transition-edge text { font-size: 20px; font-weight: 650; }
+  .forecast-transition-edge text { font-size: 16px; font-weight: 650; }
   .forecast-transition-state { font-size: 20px; font-weight: 700; }
   .forecast-population-count { font-size: 17px; font-weight: 650; }
   .forecast-outcomes { padding: 1rem; border: 1px solid #d9e3e4; border-radius: .75rem; background: #f7faf9; }
-  .forecast-risk-group { display: inline-flex; align-items: center; padding: .3rem .65rem; border-radius: 99px; background: #e8eef7; color: #244f8f; font-weight: 700; }
+  .forecast-outcomes-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .forecast-risk-group { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .65rem; border-radius: 99px; background: #e6f4eb; color: #17694c; font-size: .78rem; font-weight: 700; }
+  .forecast-risk-group[hidden] { display: none; }
+  .forecast-risk-group::before { content: ""; width: .55rem; height: .55rem; flex: 0 0 .55rem; border-radius: 50%; background: currentColor; }
   .forecast-risk-group[data-risk-level="moderate"] { background: #fff2cf; color: #805500; }
   .forecast-risk-group[data-risk-level="high"] { background: #fde4e7; color: #9e1b36; }
   .forecast-outcome-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; }
@@ -52,7 +55,7 @@
   .forecast-outcome-swatch { display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .35rem; border-radius: 50%; background: var(--outcome-color); }
   .forecast-population-timeline {
     display: grid;
-    grid-template-columns: repeat(10, minmax(2.4rem, 1fr));
+    grid-template-columns: repeat(10, minmax(4.4rem, 1fr));
     max-width: 50rem;
     overflow-x: auto;
     list-style: none;
@@ -62,6 +65,10 @@
     font-variant-numeric: tabular-nums;
   }
   .forecast-population-timeline li { position: relative; padding-top: 1.15rem; color: #52616c; }
+  .forecast-timeline-risk { display: block; margin-top: .15rem; font-size: .68rem; line-height: 1.2; white-space: nowrap; }
+  .forecast-population-timeline li[data-risk-level="low"] .forecast-timeline-risk { color: #17694c; }
+  .forecast-population-timeline li[data-risk-level="moderate"] .forecast-timeline-risk { color: #925400; }
+  .forecast-population-timeline li[data-risk-level="high"] .forecast-timeline-risk { color: #a72a40; }
   .forecast-population-timeline li::before {
     content: "";
     position: absolute;
@@ -96,149 +103,75 @@
 
 {% block content %}
 <section class="mb-5">
-  <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">Population Forecast</p>
-  <h1 class="title is-2 mb-3">Next-Year Health State Forecast</h1>
+  <p class="is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ forecast_copy.organization_kicker.format(organization=forecast_organization.name) if forecast_organization else forecast_copy.population_kicker }}</p>
+  <h1 class="title is-2 mb-3">{{ forecast_copy.title }}</h1>
   <div class="box forecast-note">
-    <p class="mb-0">This page summarizes current population state, one-year Markov forecasts, and the learned transition probabilities for each measure.</p>
+    <p class="mb-0">{{ forecast_copy.organization_description.format(organization=forecast_organization.name) if forecast_organization else forecast_copy.population_description }}</p>
   </div>
 </section>
 
 {% if not forecast_rows %}
 <div class="notification is-light">
-  Forecast requires multi-year trajectory data.
+  {% if forecast_organization %}
+  <p>{{ forecast_copy.no_data_organization.format(organization=forecast_organization.name) }}</p>
+  {% else %}
+  {{ forecast_copy.no_data_population }}
+  {% endif %}
 </div>
 {% else %}
 <section class="columns is-multiline is-variable is-4 mb-5">
   <div class="column is-4-desktop">
     <div class="box forecast-card">
-      <p class="heading has-text-grey">Selected Measure</p>
+      <p class="heading has-text-grey">{{ forecast_copy.selected_measure }}</p>
       <p class="forecast-value mt-3">{{ selected_forecast.measure.measure_name }}</p>
-      <p class="has-text-grey mt-2 mb-0">Base year {{ selected_forecast.base_date.checkup_year if selected_forecast.base_date else "-" }}</p>
+      <p class="has-text-grey mt-2 mb-0">{{ forecast_copy.base_year.format(year=selected_forecast.base_date.checkup_year) if selected_forecast.base_date else forecast_copy.base_year_short ~ ' -' }}</p>
     </div>
   </div>
   <div class="column is-4-desktop">
     <div class="box forecast-card">
-      <p class="heading has-text-grey">Current Population</p>
+      <p class="heading has-text-grey">{{ forecast_copy.staff_with_trajectories }}</p>
       <p class="forecast-value mt-3">{{ selected_forecast.current_normal_count + selected_forecast.current_borderline_count + selected_forecast.current_abnormal_count }}</p>
-      <p class="has-text-grey mt-2 mb-0">People represented in the current state vector</p>
+      <p class="has-text-grey mt-2 mb-0">{{ forecast_copy.current_state_vector }}</p>
     </div>
   </div>
   <div class="column is-4-desktop">
     <div class="box forecast-card">
-      <p class="heading has-text-grey">Forecast Horizon</p>
+      <p class="heading has-text-grey">{{ forecast_copy.forecast_horizon }}</p>
       <p class="forecast-value mt-3">{{ selected_forecast.forecast_horizon_years }}</p>
-      <p class="has-text-grey mt-2 mb-0">Year ahead</p>
+      <p class="has-text-grey mt-2 mb-0">{{ forecast_copy.year_ahead }}</p>
     </div>
   </div>
 </section>
 
-<section class="box mb-5">
-  <div class="level">
-    <div class="level-left">
-      <div>
-        <h2 class="title is-4 mb-1">Forecast by Measure</h2>
-        <p class="has-text-grey mb-0">Select a measure to inspect its transition matrix and narrative forecast.</p>
+<form method="get" class="mb-5">
+  {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+  <input type="hidden" name="lang" value="{{ current_locale }}">
+  <div class="field">
+    <label class="label" for="forecast-measure">{{ forecast_copy.measure_label }}</label>
+    <div class="control">
+      <div class="select">
+        <select id="forecast-measure" name="measure_key" onchange="this.form.submit()">
+          {% for row in forecast_rows %}
+          <option value="{{ row.measure_key }}" {% if row.measure_key == selected_measure_key %}selected{% endif %}>
+            {{ row.measure.measure_name }}
+          </option>
+          {% endfor %}
+        </select>
       </div>
     </div>
-    <div class="level-right">
-      <form method="get">
-        <div class="field is-grouped is-align-items-center">
-          <div class="control">
-            <div class="select">
-              <select name="measure_key" onchange="this.form.submit()">
-                {% for row in forecast_rows %}
-                <option value="{{ row.measure_key }}" {% if row.measure_key == selected_measure_key %}selected{% endif %}>
-                  {{ row.measure.measure_name }}
-                </option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-        </div>
-      </form>
-    </div>
   </div>
-
-  <div class="table-container">
-    <table id="forecast-summary-table" class="table is-fullwidth is-striped is-hoverable forecast-table">
-      <thead>
-        <tr>
-          <th>Measure</th>
-          <th class="has-text-right">Current Normal</th>
-          <th class="has-text-right">Current Borderline</th>
-          <th class="has-text-right">Current Abnormal</th>
-          <th class="has-text-right">Forecast Normal</th>
-          <th class="has-text-right">Forecast Borderline</th>
-          <th class="has-text-right">Forecast Abnormal</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in forecast_rows %}
-        <tr>
-          <td>
-            <a class="table-link" href="{{ url_for('main.forecast', measure_key=row.measure_key, organization_id=selected_organization_id) }}">{{ row.measure.measure_name }}</a>
-          </td>
-          <td class="has-text-right">{{ row.current_normal_count }}</td>
-          <td class="has-text-right">{{ row.current_borderline_count }}</td>
-          <td class="has-text-right">{{ row.current_abnormal_count }}</td>
-          <td class="has-text-right">{{ "%.2f"|format(row.forecast_normal_count) }}</td>
-          <td class="has-text-right">{{ "%.2f"|format(row.forecast_borderline_count) }}</td>
-          <td class="has-text-right">{{ "%.2f"|format(row.forecast_abnormal_count) }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+</form>
 
 {% include "_forecast_transition_diagram.html" %}
 
-<section class="columns is-variable is-4">
-  <div class="column is-7-desktop">
-    <div class="box">
-      <h2 class="title is-4 mb-3">Transition Probability Matrix</h2>
-      <div class="table-container">
-        <table class="table is-fullwidth is-striped forecast-table">
-          <thead>
-            <tr>
-              <th>From \\ To</th>
-              <th class="has-text-right matrix-cell">Normal</th>
-              <th class="has-text-right matrix-cell">Borderline</th>
-              <th class="has-text-right matrix-cell">Abnormal</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Normal</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_normal_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_borderline_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_abnormal_prob) }}</td>
-            </tr>
-            <tr>
-              <td>Borderline</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_normal_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_borderline_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_abnormal_prob) }}</td>
-            </tr>
-            <tr>
-              <td>Abnormal</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_normal_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_borderline_prob) }}</td>
-              <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_abnormal_prob) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <div class="column is-5-desktop">
-    <div class="box">
-      <h2 class="title is-4 mb-3">Interpretation</h2>
-      <div class="content">
-        <p>{{ selected_forecast.interpretation }}</p>
-      </div>
-    </div>
+<section class="box mb-5">
+  <h2 class="title is-4 mb-3">{{ forecast_copy.interpretation }}</h2>
+  <div id="forecast-interpretation-content"
+       hx-post="{{ url_for('main.forecast_interpretation', measure_key=selected_measure_key, organization_id=selected_organization_id, lang=current_locale) }}"
+       hx-trigger="load" hx-swap="innerHTML" hx-indicator="#forecast-interpretation-loading">
+    <div id="forecast-interpretation-loading" class="htmx-indicator mb-2" role="status" aria-live="polite">{{ forecast_copy.llm_generating }}</div>
+    <p>{{ forecast_interpretation }}</p>
+    <p class="is-size-7 has-text-grey">{{ forecast_copy.rule_pending }}</p>
   </div>
 </section>
 {% endif %}
@@ -246,17 +179,7 @@
 
 {% block extra_scripts %}
 {% if forecast_rows %}
+{% include "dashboard/_htmx.html" %}
 <script defer src="{{ url_for('static', filename='forecast-population.js') }}"></script>
-<script>
-  $(function () {
-    $("#forecast-summary-table").DataTable({
-      pageLength: 25,
-      order: [[0, "asc"]],
-      language: {
-        search: "Filter measures:"
-      }
-    });
-  });
-</script>
 {% endif %}
 {% endblock %}

@@ -5,6 +5,8 @@
   const modelData = chart.querySelector("[data-population-model]");
   if (!modelData) return;
   const model = JSON.parse(modelData.textContent);
+  const copy = JSON.parse(chart.querySelector("[data-forecast-copy]").textContent);
+  const format = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
   const matrix = model.matrix.map(row => {
     // Stored transition probabilities are rounded to four decimal places.
     const sum = row.reduce((total, probability) => total + probability, 0);
@@ -25,7 +27,9 @@
   const labels = [...chart.querySelectorAll("[data-population-count]")];
   const yearLabel = chart.querySelector("[data-population-year]");
   const outcomeNote = chart.querySelector("[data-forecast-outcomes-note]");
-  const riskGroup = chart.querySelector("[data-forecast-risk-group]");
+  const distributionHeadline = chart.querySelector("[data-forecast-distribution-headline]");
+  const distributionSplit = chart.querySelector("[data-forecast-distribution-split]");
+  const distributionRisk = chart.querySelector("[data-forecast-distribution-risk]");
   const outcomeLabels = [...chart.querySelectorAll("[data-forecast-outcome-count]")];
   const outcomeBars = [...chart.querySelectorAll("[data-forecast-outcome-bar]")];
   const timeline = [...chart.querySelectorAll("[data-population-tick]")];
@@ -41,10 +45,44 @@
   const percentages = new Intl.NumberFormat(document.documentElement.lang, {style: "percent", maximumFractionDigits: 1});
   let counts = model.counts;
   let outcomes;
+  let baseToCurrent = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   let elapsed = 0;
   let timer;
   let frame;
   let flights = [];
+
+  const projectCounts = current => {
+    const next = [0, 0, 0];
+    current.forEach((count, source) => {
+      matrix[source].forEach((probability, destination) => {
+        next[destination] += count * probability;
+      });
+    });
+    return next;
+  };
+  const riskLevelFor = stateCounts => {
+    const share = (stateCounts[1] + stateCounts[2]) / population;
+    return share > 0.7 ? "high" : share >= 0.6 ? "moderate" : "low";
+  };
+  const projectOriginTransitions = transitions => transitions.map(originRow => {
+    const next = [0, 0, 0];
+    originRow.forEach((probabilityFromOrigin, source) => {
+      matrix[source].forEach((probability, destination) => {
+        next[destination] += probabilityFromOrigin * probability;
+      });
+    });
+    return next;
+  });
+  let previewCounts = model.counts;
+  timeline.forEach((tick, index) => {
+    previewCounts = projectCounts(previewCounts);
+    const level = riskLevelFor(previewCounts);
+    const year = model.base_year ? model.base_year + index + 1 : index + 1;
+    tick.querySelector("[data-population-tick-risk]").textContent = copy.risk_short[level];
+    tick.dataset.riskLevel = level;
+    tick.title = `${year}: ${copy.risk[level]}`;
+    tick.setAttribute("aria-label", `${year}: ${copy.risk[level]}`);
+  });
 
   const apportion = (shares, total) => {
     const targets = shares.map(Math.floor);
@@ -177,26 +215,43 @@
       motionLayer.append(person);
     }
     if (flights.length) animateFlights();
+    const projectedYear = model.base_year ? model.base_year + elapsed : elapsed;
     yearLabel.textContent = elapsed === 0
-      ? (model.base_year ? `Base year ${model.base_year}` : "Base year")
-      : `Projected ${model.base_year ? model.base_year + elapsed : `year ${elapsed}`}`;
+      ? (model.base_year ? format(copy.base_year, {year: model.base_year}) : copy.base_year_short)
+      : (model.base_year
+        ? format(copy.projected_year, {year: projectedYear})
+        : format(copy.projection_year, {year: projectedYear}));
     timeline.forEach((tick, index) => {
       if (index + 1 === elapsed) tick.setAttribute("aria-current", "step");
       else tick.removeAttribute("aria-current");
     });
     outcomeNote.textContent = outcomes
-      ? `${model.base_year ? `Projected ${model.base_year + elapsed}` : `Projection year ${elapsed}`} · Share of the full population`
-      : "Advance to the first projected year to see outcomes.";
-    if (riskGroup) {
+      ? format(copy.comparison_years, {
+        base_year: model.base_year ?? copy.base_year_short,
+        forecast_year: projectedYear,
+      })
+      : copy.comparison_prompt;
+    if (outcomes) {
       const atRiskCount = counts[1] + counts[2];
       const riskShare = atRiskCount / population;
-      const level = riskShare > 0.7 ? "high" : riskShare >= 0.6 ? "moderate" : "low";
-      const label = level === "high" ? "High risk (>70%)" : level === "moderate" ? "Moderate risk (60–70%)" : "Low risk (<60%)";
-      riskGroup.textContent = outcomes
-        ? `${model.base_year ? model.base_year + elapsed : `Year ${elapsed}`} · ${label} · ${percentages.format(riskShare)} at risk`
-        : "Risk group: Advance to the first projected year";
-      if (outcomes) riskGroup.dataset.riskLevel = level;
-      else delete riskGroup.dataset.riskLevel;
+      const riskLevel = riskLevelFor(counts);
+      distributionRisk.textContent = copy.risk[riskLevel];
+      distributionRisk.dataset.riskLevel = riskLevel;
+      distributionRisk.hidden = false;
+      distributionHeadline.textContent = format(copy.distribution_headline, {
+        year: projectedYear,
+        percent: percentages.format(riskShare),
+        measure: model.measure,
+      });
+      distributionSplit.textContent = format(copy.distribution_split, {
+        borderline: percentages.format(counts[1] / population),
+        abnormal: percentages.format(counts[2] / population),
+      });
+    } else {
+      distributionRisk.hidden = true;
+      delete distributionRisk.dataset.riskLevel;
+      distributionHeadline.textContent = copy.advance_for_outcomes;
+      distributionSplit.textContent = "";
     }
     outcomeLabels.forEach((label, index) => {
       const count = outcomes?.[index];
@@ -209,22 +264,21 @@
   const pause = () => {
     clearInterval(timer);
     timer = undefined;
-    play.textContent = "Play";
+    play.textContent = copy.play;
   };
 
   const advance = () => {
     if (elapsed >= maxYears) return;
-    const nextCounts = [0, 0, 0];
+    baseToCurrent = projectOriginTransitions(baseToCurrent);
     outcomes = [0, 0, 0, 0, 0];
-    counts.forEach((count, source) => {
-      matrix[source].forEach((probability, destination) => {
-        const flow = count * probability;
-        nextCounts[destination] += flow;
+    baseToCurrent.forEach((destinationProbabilities, source) => {
+      destinationProbabilities.forEach((probability, destination) => {
+        const flow = model.counts[source] * probability;
         const outcome = destination === source ? 2 * source : destination < source ? 1 : 3;
         outcomes[outcome] += flow;
       });
     });
-    counts = nextCounts;
+    counts = projectCounts(counts);
     groups = moveIcons();
     elapsed++;
     render(true);
@@ -237,7 +291,7 @@
     } else {
       advance();
       if (elapsed < maxYears) {
-        play.textContent = "Pause";
+        play.textContent = copy.pause;
         timer = setInterval(advance, crossingDuration + 700);
       }
     }
@@ -250,6 +304,7 @@
     pause();
     counts = model.counts;
     outcomes = undefined;
+    baseToCurrent = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
     elapsed = 0;
     groups = initialGroups;
     render(true);

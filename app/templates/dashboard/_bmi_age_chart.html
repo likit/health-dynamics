@@ -11,14 +11,14 @@
       <output for="bmi-age-limit" data-age-limit>{{ chart.bands[-1].upper }}</output>
     </div>
     {% if chart.max_total %}<div data-age-line-chart></div>{% endif %}
-    <h4 class="title is-6 mt-4 mb-2">{{ 'จำนวนพนักงานในกลุ่มเสี่ยงตามช่วงอายุ' if is_thai else 'At-risk staff by age band' }}</h4>
-    <p class="table-caption mb-2">{{ ('นับเฉพาะสามผลลัพธ์ด้านความเสี่ยง โดยใช้อายุในปี %s แต่ละแท่งแสดงจำนวนคนในช่วงอายุนั้น' if is_thai else 'Shows only the three adverse outcomes, using age in %s. Each column counts people in that age band.') | format(exploration.year) }}</p>
+    <h4 class="title is-6 mt-4 mb-2">{{ 'ผลการคัดกรองแยกตามช่วงอายุ' if is_thai else 'Screening outcomes by age band' }}</h4>
+    <p class="table-caption mb-2">{{ ('แสดงผลลัพธ์ทั้งหกประเภทสำหรับผู้มีผลตรวจทั้งสองปี โดยใช้อายุในปี %s แต่ละแท่งแสดงจำนวนคนในช่วงอายุนั้น' if is_thai else 'Shows all six outcomes for people with results in both years, using age in %s. Each column counts people in that age band.') | format(exploration.year) }}</p>
     {% if chart.has_risk_counts %}
     <div data-age-risk-chart></div>
     {% else %}
-    <p class="table-caption">{{ 'ไม่มีจำนวนที่แสดงได้สำหรับสามผลลัพธ์ด้านความเสี่ยง' if is_thai else 'No displayable counts for these three outcomes.' }}</p>
+      <p class="table-caption">{{ 'ไม่มีจำนวนผลลัพธ์ที่แสดงได้' if is_thai else 'No displayable outcome counts.' }}</p>
     {% endif %}
-    {% set risk_keys = ['persistent_borderline_pct', 'deteriorating_pct', 'persistent_abnormal_pct'] %}
+    {% set risk_keys = ['persistent_normal_pct', 'returned_normal_pct', 'improving_pct', 'deteriorating_pct', 'persistent_borderline_pct', 'persistent_abnormal_pct'] %}
     {% set categories = namespace(items=[]) %}
     {% for key in risk_keys %}
       {% set categories.items = categories.items + [dict(key=key, label=rate_labels[key], color=outcome_colors[key])] %}

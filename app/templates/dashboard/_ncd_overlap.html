@@ -1,3 +1,4 @@
+{% set thai = current_locale == 'th' %}
 {% set labels = [
   'น้ำตาลขณะอดอาหาร 100–125 mg/dL (ภาวะก่อนเบาหวาน)' if thai else 'Fasting glucose 100–125 mg/dL (prediabetes)',
   'กลุ่มเสี่ยงความดันโลหิตสูง (BP at risk) · 130–139/80–89 mmHg' if thai else 'BP at risk · 130–139/80–89 mmHg',
@@ -6,6 +7,7 @@
 <section class="box section-card mb-5" aria-labelledby="ncd-overlap-title">
   <h2 id="ncd-overlap-title" class="title is-4 mb-2">{{ 'ผลคัดกรองที่พบร่วมกัน' if thai else 'Overlapping screening findings' }}</h2>
   <p class="table-caption mb-3">{{ 'นับเฉพาะผู้ที่มีผลตรวจใช้ได้ครบทั้งสามรายการ ผลถึงเกณฑ์เป็นผลคัดกรองเบื้องต้น' if thai else 'Includes participants with valid results for all three measures. Thresholds indicate screening findings.' }}</p>
+  <p class="table-caption mb-3">{{ 'ในแผนภาพ BMI ≥ 25 รวมอยู่ในกลุ่ม BMI ≥ 23 ด้วย' if thai else 'In this diagram, BMI ≥25 is also included in the BMI ≥23 group.' }}</p>
   <div class="ncd-venn-years">
   {% for overlap in results %}
   <section aria-labelledby="ncd-overlap-year-{{ overlap.year }}">

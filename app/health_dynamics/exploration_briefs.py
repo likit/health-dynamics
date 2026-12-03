@@ -56,11 +56,15 @@ def generate_exploration_insight_packet(exploration: dict) -> dict | None:
 
     highest_persistent = max(results, key=lambda row: (row["persistent_abnormal_pct"], row["paired_n"], row["group"]))
     highest_deterioration = max(results, key=lambda row: (row["deteriorating_pct"], row["paired_n"], row["group"]))
-    highest_improvement = max(results, key=lambda row: (row["improving_pct"], row["paired_n"], row["group"]))
+    highest_improvement = max(
+        results,
+        key=lambda row: (row["improving_pct"] + row["returned_normal_pct"], row["paired_n"], row["group"]),
+    )
+    highest_improvement_pct = highest_improvement["improving_pct"] + highest_improvement["returned_normal_pct"]
 
     return {
         "metric": exploration["metric"],
-        "movement_definition": "Deterioration and improvement mean movement to a higher-risk or lower-risk screening stage, respectively.",
+        "movement_definition": "Deterioration means movement to a higher-risk screening stage. Improvement includes movement to a lower-risk stage or return to normal.",
         **({"organization_key": exploration["organization_key"]} if exploration.get("organization_key") is not None else {}),
         "metric_label": exploration["metric_label"],
         "dimension": exploration["dimension"],
@@ -72,7 +76,7 @@ def generate_exploration_insight_packet(exploration: dict) -> dict | None:
         "highest_deterioration_group": highest_deterioration["group"],
         "highest_deterioration_pct": highest_deterioration["deteriorating_pct"],
         "highest_improvement_group": highest_improvement["group"],
-        "highest_improvement_pct": highest_improvement["improving_pct"],
+        "highest_improvement_pct": highest_improvement_pct,
         "total_groups": len(results),
         "total_paired_n": sum(row["paired_n"] for row in results),
         "year": exploration["year"],

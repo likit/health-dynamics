@@ -40,6 +40,7 @@
   {% for item in dashboard_sections %}
     {% if not evidence_only and item.key == 'demographics' %}
       <div class="briefing-context">
+        {% include "_organization_scope.html" %}
         {% include "_dashboard_years.html" %}
       </div>
     {% endif %}
@@ -53,9 +54,6 @@
     {% endwith %}
     {% if not evidence_only and item.key == 'executive' %}
       <div id="dashboard-brief-visual"></div>
-      <div class="briefing-context">
-        {% include "_organization_scope.html" %}
-      </div>
     {% endif %}
   {% endfor %}
 </div>

@@ -1,12 +1,15 @@
 <figure id="forecast-population" class="box forecast-transition mb-5" aria-labelledby="forecast-transition-title">
   <figcaption>
-    <h2 id="forecast-transition-title" class="title is-4 mb-2">State transitions · {{ selected_forecast.measure.measure_name }}</h2>
-    <p class="has-text-grey mb-4">Follow an arrow from its starting state to its next state. Darker arrows indicate higher probabilities. A loop represents staying in the same state.</p>
+    <h2 id="forecast-transition-title" class="title is-4 mb-2">{{ forecast_copy.state_transitions.format(measure=selected_forecast.measure.measure_name) }}</h2>
+    <p class="has-text-weight-semibold mb-1">{{ forecast_copy.transition_guidance }}</p>
+    <p class="has-text-grey mb-1">{{ forecast_copy.transition_reading }}</p>
+    <p class="has-text-grey mb-1">{{ forecast_copy.transition_example.format(probability=("%.2f%%"|format(selected_forecast.borderline_to_abnormal_prob * 100)), source=forecast_copy.states.borderline, target=forecast_copy.states.abnormal) }}</p>
+    <p class="has-text-grey mb-4">{{ forecast_copy.circle_legend }}</p>
   </figcaption>
   {% set states = [
-    ('normal', 'Normal', 400, 140, '#17694c', '#e5f5eb'),
-    ('borderline', 'Borderline', 205, 380, '#925400', '#fff1d4'),
-    ('abnormal', 'Abnormal', 595, 380, '#a72a40', '#fce8ec')
+    ('normal', forecast_copy.states.normal, 400, 140, '#17694c', '#e5f5eb'),
+    ('borderline', forecast_copy.states.borderline, 205, 380, '#925400', '#fff1d4'),
+    ('abnormal', forecast_copy.states.abnormal, 595, 380, '#a72a40', '#fce8ec')
   ] %}
 {% set forecast_data = namespace(counts=[], matrix=[]) %}
 {% for source, label, x, y, color, fill in states %}
@@ -19,19 +22,23 @@
 {% endfor %}
   {% if forecast_data.counts | sum %}
   <div class="buttons mb-3" data-population-controls hidden>
-    <button type="button" class="button is-link" data-population-play>Play</button>
-    <button type="button" class="button is-light" data-population-step>Next year</button>
-    <button type="button" class="button is-light" data-population-reset>Reset</button>
+    <button type="button" class="button is-link" data-population-play>{{ forecast_copy.play }}</button>
+    <button type="button" class="button is-light" data-population-step>{{ forecast_copy.next_year }}</button>
+    <button type="button" class="button is-light" data-population-reset>{{ forecast_copy.reset }}</button>
   </div>
   <p class="has-text-weight-semibold mb-3" data-population-year aria-live="polite">
-    {% if selected_forecast.base_date %}Base year {{ selected_forecast.base_date.checkup_year }}{% else %}Base year{% endif %}
+    {{ forecast_copy.base_year.format(year=selected_forecast.base_date.checkup_year) if selected_forecast.base_date else forecast_copy.base_year_short }}
   </p>
-  <ol class="forecast-population-timeline mb-3" aria-label="Projection timeline">
+  <p class="has-text-weight-semibold is-size-7 mb-1">{{ forecast_copy.timeline_caption }}</p>
+  <ol class="forecast-population-timeline mb-3" aria-label="{{ forecast_copy.timeline_aria }}">
     {% for offset in range(1, 11) %}
-    <li data-population-tick>{{ selected_forecast.base_date.checkup_year + offset if selected_forecast.base_date else offset }}</li>
+    <li data-population-tick>
+      <span data-population-tick-year>{{ selected_forecast.base_date.checkup_year + offset if selected_forecast.base_date else offset }}</span>
+      <span class="forecast-timeline-risk" data-population-tick-risk></span>
+    </li>
     {% endfor %}
   </ol>
-  <p class="has-text-grey mb-2">Circle area represents the projected population. Person icons show approximate movement over up to 10 projected years.</p>
+  <p class="has-text-grey mb-2">{{ forecast_copy.cohort_description }}</p>
   {% endif %}
   {% set transitions = [
     ('normal', 'normal', 'M367 89 C313 23 487 23 433 89', 400, 18),
@@ -47,8 +54,8 @@
   <div class="forecast-transition-layout">
   <div class="forecast-transition-plot">
   <svg viewBox="0 0 800 490" role="img" aria-labelledby="forecast-diagram-name forecast-diagram-desc">
-    <title id="forecast-diagram-name">{{ selected_forecast.measure.measure_name }} transition probabilities</title>
-    <desc id="forecast-diagram-desc">Three states with an arrow for each transition and a loop for each probability of staying. Exact values are also available in the transition probability matrix below.</desc>
+    <title id="forecast-diagram-name">{{ forecast_copy.diagram_title.format(measure=selected_forecast.measure.measure_name) }}</title>
+    <desc id="forecast-diagram-desc">{{ forecast_copy.transition_guidance }}. {{ forecast_copy.transition_reading }} {{ forecast_copy.circle_legend }}</desc>
     <defs>
       {% for key, label, x, y, color, fill in states %}
       <marker id="forecast-arrow-{{ key }}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="4" markerHeight="4" markerUnits="strokeWidth" orient="auto">
@@ -60,12 +67,12 @@
     {% for source, target, path, x, y in transitions %}
     {% set probability = selected_forecast | attr(source ~ '_to_' ~ target ~ '_prob') %}
     <g class="forecast-transition-edge" data-transition="{{ source }}-to-{{ target }}">
-      <title>{{ source | capitalize }} to {{ target | capitalize }}: {{ "%.4f" | format(probability) }}</title>
+      <title>{{ forecast_copy.states[source] }} → {{ forecast_copy.states[target] }}: {{ "%.4f" | format(probability) }}</title>
       {% if probability > 0 %}
       <path d="{{ path }}" fill="none" stroke="{{ colors[source] }}" stroke-width="3.6"
             opacity="{{ 0.25 + 0.75 * probability }}" marker-end="url(#forecast-arrow-{{ source }})"/>
       {% endif %}
-      <text x="{{ x }}" y="{{ y }}" fill="{{ colors[source] }}">{{ "%.4f" | format(probability) }}</text>
+      <text x="{{ x }}" y="{{ y }}" fill="{{ colors[source] }}">{{ "%.2f%%" | format(probability * 100) }}</text>
       <rect x="{{ x - 25 }}" y="{{ y + 13 }}" width="50" height="4" rx="2" fill="{{ colors[source] }}" fill-opacity=".16" aria-hidden="true"/>
       {% if probability > 0 %}
       <rect x="{{ x - 25 }}" y="{{ y + 13 }}" width="{{ 50 * probability }}" height="4" rx="2" fill="{{ colors[source] }}" aria-hidden="true"/>
@@ -85,13 +92,17 @@
   </div>
   {% if forecast_data.counts | sum %}
   <section class="forecast-outcomes" aria-labelledby="forecast-outcomes-title">
-    <h3 id="forecast-outcomes-title" class="title is-5 mb-2">Projected outcomes</h3>
-    <p class="has-text-grey is-size-7 mb-3" data-forecast-outcomes-note>Advance to the first projected year to see outcomes.</p>
-    <p class="forecast-risk-group mb-3" data-forecast-risk-group aria-live="polite">Risk group: —</p>
+    <div class="forecast-outcomes-heading mb-2">
+      <h3 id="forecast-outcomes-title" class="title is-5 mb-0">{{ forecast_copy.projected_outcomes.format(measure=selected_forecast.measure.measure_code) }}</h3>
+      <span class="forecast-risk-group" data-forecast-distribution-risk aria-live="polite" hidden></span>
+    </div>
+    <p class="has-text-grey is-size-7 mb-2" data-forecast-outcomes-note>{{ forecast_copy.comparison_prompt }}</p>
+    <p class="forecast-distribution-headline mb-1" data-forecast-distribution-headline aria-live="polite">{{ forecast_copy.advance_for_outcomes }}</p>
+    <p class="has-text-grey mb-3" data-forecast-distribution-split></p>
     {% set outcomes = [
-      ('Stayed normal', '#2563b8'), ('Moved to lower risk', '#008a85'),
-      ('Stayed borderline', '#e6ac13'), ('Moved to higher risk', '#d35c16'),
-      ('Stayed abnormal', '#b72243')
+      (forecast_copy.outcomes[0], '#2563b8'), (forecast_copy.outcomes[1], '#008a85'),
+      (forecast_copy.outcomes[2], '#e6ac13'), (forecast_copy.outcomes[3], '#d35c16'),
+      (forecast_copy.outcomes[4], '#b72243')
     ] %}
     <div class="forecast-outcome-track mb-3" aria-hidden="true">
       {% for label, color in outcomes %}
@@ -111,6 +122,41 @@
   </section>
   {% endif %}
   </div>
+  <details class="mt-4">
+    <summary class="title is-5 mb-3">{{ forecast_copy.matrix }}</summary>
+    <div class="table-container">
+      <table class="table is-fullwidth is-striped forecast-table">
+        <thead>
+          <tr>
+            <th>{{ forecast_copy.from_to }}</th>
+            <th class="has-text-right matrix-cell">{{ forecast_copy.normal }}</th>
+            <th class="has-text-right matrix-cell">{{ forecast_copy.borderline }}</th>
+            <th class="has-text-right matrix-cell">{{ forecast_copy.abnormal }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{{ forecast_copy.normal }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_normal_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_borderline_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.normal_to_abnormal_prob) }}</td>
+          </tr>
+          <tr>
+            <td>{{ forecast_copy.borderline }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_normal_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_borderline_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.borderline_to_abnormal_prob) }}</td>
+          </tr>
+          <tr>
+            <td>{{ forecast_copy.abnormal }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_normal_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_borderline_prob) }}</td>
+            <td class="has-text-right">{{ "%.4f"|format(selected_forecast.abnormal_to_abnormal_prob) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
 {% if forecast_data.counts | sum %}
   <template data-population-icon>
     <svg viewBox="0 0 16 22" class="forecast-person" aria-hidden="true">
@@ -121,7 +167,9 @@
   <script type="application/json" data-population-model>{{ {
     'counts': forecast_data.counts,
     'matrix': forecast_data.matrix,
-    'base_year': selected_forecast.base_date.checkup_year if selected_forecast.base_date else none
+    'base_year': selected_forecast.base_date.checkup_year if selected_forecast.base_date else none,
+    'measure': selected_forecast.measure.measure_code
   } | tojson }}</script>
+  <script type="application/json" data-forecast-copy>{{ forecast_copy | tojson }}</script>
 {% endif %}
 </figure>

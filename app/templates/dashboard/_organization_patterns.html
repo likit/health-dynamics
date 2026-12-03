@@ -11,12 +11,12 @@
 {% endmacro %}
 <section class="mb-5" aria-labelledby="explore-patterns-title">
   <h3 id="explore-patterns-title" class="title is-5 mb-2">{{ 'กลุ่มส่วนงานที่มีรูปแบบคล้ายกัน' if is_thai else 'Organizations with similar patterns' }}</h3>
-  <p class="table-caption mb-3">{{ 'จัดแต่ละส่วนงานเข้ากลุ่มเดียวตามผลรวมร้อยละของผู้ที่เสี่ยงทั้งสองปี ย้ายไปเกณฑ์เสี่ยงมากขึ้น หรือผิดปกติทั้งสองปี ใช้ช่วงร้อยละเพื่อจัดกลุ่มส่วนงาน' if is_thai else 'Each organization is assigned to one band based on the combined share at risk in both years, moving to higher risk, or abnormal in both years. The bands are for grouping organizations.' }}</p>
+  <p class="table-caption mb-3">{{ 'จัดแต่ละส่วนงานตามสัดส่วนพนักงานที่อยู่ในกลุ่มเฝ้าระวังหรือผิดปกติในปีที่รายงาน โดยใช้ผลตรวจของผู้ที่มีข้อมูลทั้งสองปี' if is_thai else 'Organizations are grouped by the share of matched staff who are at risk or abnormal in the reporting year.' }}</p>
   <p class="table-caption mb-3">{{ ('พื้นที่วงกลมแปรตามจำนวนพนักงานที่อยู่ในเกณฑ์เสี่ยงหรือผิดปกติในปี %s เฉพาะผู้มีผลตรวจทั้งสองปี วงกลมโปร่งหมายถึงไม่มีผู้เข้าเกณฑ์' if is_thai else 'Circle area scales with the number of matched staff whose results were at risk or abnormal in %s. A hollow marker indicates zero.') | format(exploration.year) }}</p>
   {% set stages = outcome_colors.items() | list %}
   <div class="explore-cluster-comparison mb-4">
     <h4 class="title is-6 mb-2">{{ 'เปรียบเทียบผลลัพธ์ระหว่างกลุ่ม' if is_thai else 'Compare cluster outcomes' }}</h4>
-    <p class="table-caption mb-2">{{ 'แต่ละแท่งแสดงสัดส่วนรวมของกลุ่ม การเปลี่ยนแปลงสุทธิคือร้อยละที่ย้ายไปเกณฑ์เสี่ยงมากขึ้นลบด้วยร้อยละที่ย้ายไปเกณฑ์เสี่ยงน้อยลง' if is_thai else 'Each bar shows the cluster’s outcome mix. Net movement is the percentage moving to higher risk minus the percentage moving to lower risk.' }}</p>
+    <p class="table-caption mb-2">{{ 'แต่ละแท่งแสดงสัดส่วนผลคัดกรองทั้งหกประเภทของพนักงานที่มีผลตรวจทั้งสองปี' if is_thai else 'Each bar shows the mix of all six screening outcomes among staff with results in both years.' }}</p>
     <ul class="explore-comparison-key" aria-label="{{ 'สีของผลลัพธ์' if is_thai else 'Outcome colors' }}">
       {% for key, color in stages %}
       <li><span class="explore-cluster-tooltip-swatch" style="background-color: {{ color }}" aria-hidden="true"></span> {{ rate_labels[key] }}</li>
@@ -27,8 +27,7 @@
         <thead><tr>
           <th scope="col">{{ 'กลุ่ม' if is_thai else 'Cluster' }}</th>
           <th scope="col">{{ 'สัดส่วนผลคัดกรอง' if is_thai else 'Screening outcome mix' }}</th>
-          <th scope="col">{{ 'สัดส่วนความเสี่ยงรวม' if is_thai else 'Combined adverse outcomes' }}</th>
-          <th scope="col">{{ 'การเปลี่ยนแปลงความเสี่ยงสุทธิ' if is_thai else 'Net risk movement' }}</th>
+          <th scope="col">{{ 'เสี่ยงหรือผิดปกติในปีรายงาน' if is_thai else 'At risk or abnormal in reporting year' }}</th>
         </tr></thead>
         <tbody>
           {% for cluster in exploration.pattern_groups %}
@@ -48,10 +47,7 @@
                 {% endfor %}
               </div>
             </td>
-            <td><strong>{{ '%.1f%%' | format(cluster.priority_risk_pct) }}</strong></td>
-            <td>
-              <strong>{{ '%+.1f' | format(cluster.net_movement) }} {{ 'จุดเปอร์เซ็นต์' if is_thai else 'percentage points' }}</strong>
-            </td>
+            <td><strong>{{ '%.1f%%' | format(cluster.current_risk_pct) }}</strong></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -64,7 +60,7 @@
     {% for cluster in exploration.pattern_groups %}
     {% set cluster_id = 'explore-cluster-outcomes-' ~ loop.index %}
     {% set cluster_label = risk_groups[cluster.risk_group] %}
-    <figure class="explore-pattern-group" style="--cluster-width: min({{ '%.2f' | format(cluster.diameter) }}px, {{ '%.4f' | format(100 * cluster.diameter / largest_diameter) }}cqw)">
+    <figure class="explore-pattern-group explore-pattern-group--{{ cluster.risk_group }}" style="--cluster-width: min({{ '%.2f' | format(cluster.diameter) }}px, {{ '%.4f' | format(100 * cluster.diameter / largest_diameter) }}cqw)">
       <figcaption class="explore-cluster-label">{{ risk_groups[cluster.risk_group] }}</figcaption>
       <ul id="explore-cluster-{{ loop.index }}" class="explore-cluster" tabindex="0" aria-label="{{ cluster_label }}" aria-describedby="{{ cluster_id }}">
         {% for index, row, x, y, size in cluster.members %}

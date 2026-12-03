@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 from datetime import datetime, UTC
 from math import hypot, isfinite, sqrt
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import json
 import re
@@ -17,6 +18,7 @@ from app.health_dynamics.person_summaries import load_or_create_person_health_su
 from app.health_dynamics.localization import (
     build_dashboard_copy,
     build_explore_copy,
+    build_forecast_copy,
     build_participation_copy,
     get_current_locale,
     translate,
@@ -29,10 +31,21 @@ from app.health_dynamics.insight_rules import (
 from analytics.participation import build_participation_analysis
 from analytics.participation import build_participation_api_response
 from analytics.participation import PARTICIPATION_MEASURES
+from analytics.markov_forecast import (
+    build_interpretation as build_forecast_interpretation,
+    build_transition_probabilities,
+    forecast_next_state,
+    load_current_state_counts,
+)
 from analytics.health_profile import PROFILE_INDICATORS, build_health_profile
 from analytics.organization_scope import snapshot_scope, measurement_scope, trajectory_scope, visit_organization_labels
 from analytics.visual_insights import build_summary_visual_candidates, select_visual_insight
-from analytics.llm_client import LocalLLMError, answer_dashboard_question, generate_dashboard_summary
+from analytics.llm_client import (
+    LocalLLMError,
+    answer_dashboard_question,
+    generate_dashboard_summary,
+    generate_forecast_interpretation,
+)
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import BMI_NORMAL_MIN, BMI_OBESITY_MIN, BMI_OVERWEIGHT_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_screening_bp, classify_status
 from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements
@@ -197,7 +210,7 @@ def build_ncd_screening_results(year, previous, organization_key):
             ("glucose", [value >= 126 for value in glucose]),
             ("pressure_at_risk", pressure_at_risk),
             ("pressure", pressure),
-            ("bmi", [value >= BMI_OVERWEIGHT_MIN for value in bmi]),
+            ("bmi", [BMI_OVERWEIGHT_MIN <= value < BMI_OBESITY_MIN for value in bmi]),
             ("bmi_obesity", [value >= BMI_OBESITY_MIN for value in bmi]),
         ):
             valid, flagged = len(flags), sum(flags)
@@ -366,6 +379,7 @@ def organization_detail(organization_key):
 DASHBOARD_SECTION_TEMPLATES = {
     "demographics": "dashboard/_demographics.html", "executive": "dashboard/_executive.html", "profile": "_health_profile_card.html",
     "ncd-screening": "dashboard/_ncd_screening.html",
+    "ncd-overlap": "dashboard/_ncd_overlap.html",
     "archetypes": "dashboard/_archetypes.html", "participation": "dashboard/_participation.html",
     "indicators": "dashboard/_indicators.html", "trends": "dashboard/_trends.html",
     "movement": "dashboard/_movement.html", "forecast": "dashboard/_forecast.html", "quality": "dashboard/_quality.html",
@@ -385,7 +399,8 @@ def dashboard_shell_context(evidence_only=False):
         trends="แนวโน้มระหว่างปี" if locale == "th" else "Trend Charts", movement="Health Movement Analysis",
         forecast="การคาดการณ์" if locale == "th" else "Forecast", quality=copy["data_quality"]["title"])
     titles["ncd-screening"] = "ผลคัดกรองความเสี่ยงโรคไม่ติดต่อ" if locale == "th" else "Noncommunicable disease screening results"
-    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "profile", "ncd-screening", "executive", "archetypes")
+    titles["ncd-overlap"] = "ผลคัดกรองที่พบร่วมกัน" if locale == "th" else "Overlapping screening findings"
+    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "profile", "ncd-screening", "executive", "ncd-overlap", "archetypes")
     def section_url(key):
         return url_for("main.dashboard_section", section_key=key, year=year, previous_year=previous,
             organization_id=organization_key, department=request.args.get("department"), lang=locale,
@@ -394,7 +409,7 @@ def dashboard_shell_context(evidence_only=False):
     return dict(available_years=years, selected_year=year, comparison_year=previous,
         participation_department=request.args.get("department"), dashboard_copy=copy, evidence_only=evidence_only,
         dashboard_sections=[dict(key=key, title=titles[key], url=section_url(key),
-            trigger="load" if key in ("demographics", "ncd-screening", "executive", "profile") else "revealed once") for key in keys],
+            trigger="load" if key in ("demographics", "ncd-screening", "executive", "ncd-overlap", "profile") else "revealed once") for key in keys],
         section_titles=titles, section_urls={key: section_url(key) for key in DASHBOARD_SECTION_TEMPLATES})
 
 
@@ -516,7 +531,7 @@ def dashboard_section(section_key):
         ]
     elif section_key == "profile":
         context["health_profile"] = health_profile_context()
-    elif section_key == "ncd-screening":
+    elif section_key in ("ncd-screening", "ncd-overlap"):
         results = build_ncd_screening_results(year, previous, organization_key)
         layouts = [layout_ncd_venn(row["overlap_set_totals"]) if row["overlap_set_totals"] is not None else ([], {}, None)
                    for row in results]
@@ -937,21 +952,93 @@ def persons():
     return render_template("persons.html", people=people, search_query=search_query)
 
 
-@main_bp.route("/forecast")
-def forecast():
-    if selected_organization_key() is not None:
-        return render_template("forecast.html", forecast_rows=[], selected_forecast=None, selected_measure_key=None)
-    forecast_rows = (
-        FactPopulationForecast.query.join(DimMeasure, FactPopulationForecast.measure_key == DimMeasure.measure_key)
-        .join(DimDate, FactPopulationForecast.base_date_key == DimDate.date_key)
-        .order_by(DimMeasure.measure_name.asc(), DimDate.checkup_date.desc())
+def _load_forecast_rows(organization):
+    if organization is None:
+        return (
+            FactPopulationForecast.query.join(DimMeasure, FactPopulationForecast.measure_key == DimMeasure.measure_key)
+            .join(DimDate, FactPopulationForecast.base_date_key == DimDate.date_key)
+            .order_by(DimMeasure.measure_name.asc(), DimDate.checkup_date.desc())
+            .all()
+        )
+    trajectory_rows = (
+        FactHealthTrajectory.query.join(DimDate, FactHealthTrajectory.to_date_key == DimDate.date_key)
+        .filter(trajectory_scope(organization.organization_key))
+        .order_by(DimDate.checkup_date.asc(), FactHealthTrajectory.trajectory_key.asc())
         .all()
     )
+    trajectories_by_measure = defaultdict(list)
+    for row in trajectory_rows:
+        trajectories_by_measure[row.measure_key].append(row)
+
+    forecast_rows = []
+    for measure_key, rows in trajectories_by_measure.items():
+        probabilities = build_transition_probabilities(rows)
+        current_state = load_current_state_counts(rows)
+        if probabilities is None or current_state is None:
+            continue
+        base_date_key, current_normal, current_borderline, current_abnormal = current_state
+        current_counts = (current_normal, current_borderline, current_abnormal)
+        if sum(current_counts) == 0:
+            continue
+        forecast_counts = forecast_next_state(current_counts, probabilities)
+        measure = db.session.get(DimMeasure, measure_key)
+        base_date = db.session.get(DimDate, base_date_key)
+        if measure is None or base_date is None:
+            continue
+        forecast_rows.append(SimpleNamespace(
+            measure_key=measure_key,
+            measure=measure,
+            base_date=base_date,
+            forecast_horizon_years=1,
+            current_normal_count=current_normal,
+            current_borderline_count=current_borderline,
+            current_abnormal_count=current_abnormal,
+            forecast_normal_count=round(forecast_counts[0], 2),
+            forecast_borderline_count=round(forecast_counts[1], 2),
+            forecast_abnormal_count=round(forecast_counts[2], 2),
+            **{name: round(value, 4) for name, value in probabilities.items()},
+            interpretation=build_forecast_interpretation(
+                measure.measure_name, current_counts, forecast_counts, probabilities, None
+            ),
+        ))
+    forecast_rows.sort(key=lambda row: row.measure.measure_name.casefold())
+    return forecast_rows
+
+
+def _rule_based_forecast_interpretation(forecast, copy, locale):
+    if locale != "th":
+        return forecast.interpretation
+    transition_candidates = [
+        ("normal", "abnormal", forecast.normal_to_abnormal_prob),
+        ("borderline", "abnormal", forecast.borderline_to_abnormal_prob),
+        ("abnormal", "abnormal", forecast.abnormal_to_abnormal_prob),
+    ]
+    from_state, to_state, _ = max(transition_candidates, key=lambda item: item[2])
+    direction_key = (
+        "interpretation_increase"
+        if forecast.forecast_abnormal_count > forecast.current_abnormal_count
+        else "interpretation_decrease"
+    )
+    return copy[direction_key].format(
+        measure=forecast.measure.measure_name,
+        transition=f"{copy['states'][from_state]} → {copy['states'][to_state]}",
+    )
+
+
+@main_bp.route("/forecast")
+def forecast():
+    organization = selected_organization()
+    locale = get_current_locale()
+    forecast_copy = build_forecast_copy(locale=locale)
+    forecast_rows = _load_forecast_rows(organization)
 
     if not forecast_rows:
-        return render_template("forecast.html", forecast_rows=[], selected_forecast=None, selected_measure_key=None)
+        return render_template(
+            "forecast.html", forecast_rows=[], selected_forecast=None, selected_measure_key=None,
+            forecast_organization=organization, forecast_copy=forecast_copy,
+        )
 
-    latest_by_measure: dict[int, FactPopulationForecast] = {}
+    latest_by_measure: dict[int, object] = {}
     for row in forecast_rows:
         latest_by_measure.setdefault(row.measure_key, row)
 
@@ -963,11 +1050,62 @@ def forecast():
     else:
         selected_forecast = latest_by_measure[selected_measure_key]
 
+    forecast_interpretation = _rule_based_forecast_interpretation(selected_forecast, forecast_copy, locale)
+
     return render_template(
         "forecast.html",
         forecast_rows=available_forecasts,
         selected_forecast=selected_forecast,
         selected_measure_key=selected_measure_key,
+        forecast_organization=organization,
+        forecast_copy=forecast_copy,
+        forecast_interpretation=forecast_interpretation,
+    )
+
+
+@main_bp.route("/forecast/interpretation", methods=["POST"])
+def forecast_interpretation():
+    organization = selected_organization()
+    measure_key = request.args.get("measure_key", type=int)
+    forecast = next(
+        (row for row in _load_forecast_rows(organization) if row.measure_key == measure_key),
+        None,
+    )
+    if forecast is None:
+        abort(404)
+
+    locale = get_current_locale()
+    forecast_copy = build_forecast_copy(locale=locale)
+    interpretation = _rule_based_forecast_interpretation(forecast, forecast_copy, locale)
+    source_label = forecast_copy["rule_source"]
+    states = ("normal", "borderline", "abnormal")
+    matrix = {
+        source: {
+            target: getattr(forecast, f"{source}_to_{target}_prob")
+            for target in states
+        }
+        for source in states
+    }
+    try:
+        interpretation, model_name = generate_forecast_interpretation(
+            forecast.measure.measure_name,
+            matrix,
+            base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+            model=current_app.config.get("LOCAL_LLM_MODEL"),
+            api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=locale,
+        )
+        source_label = forecast_copy["llm_source"].format(model=model_name)
+    except Exception:
+        current_app.logger.exception(
+            "LLM forecast interpretation failed for measure_key=%s; using rule-based interpretation",
+            measure_key,
+        )
+
+    return render_template(
+        "_forecast_interpretation_content.html",
+        interpretation=interpretation,
+        source_label=source_label,
     )
 
 

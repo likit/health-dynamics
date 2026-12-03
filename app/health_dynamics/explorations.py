@@ -30,22 +30,26 @@ EXPLORE_SCREENING_METRICS = ("BMI", "Gluc", "BP", "LDL", "TG", TG_HDL_RATIO)
 VALID_PATTERNS = {"persistent_abnormal", "deteriorating", "improving", "mixed"}
 PRIORITY_RISK_THRESHOLDS = (60, 70)
 PRIORITY_OUTCOMES = ("persistent_borderline_pct", "deteriorating_pct", "persistent_abnormal_pct")
+OUTCOME_KEYS = (
+    "persistent_normal_pct", "returned_normal_pct", "improving_pct",
+    "persistent_borderline_pct", "persistent_abnormal_pct", "deteriorating_pct",
+)
 
 
 def group_organizations_by_risk(rows):
     low, high = PRIORITY_RISK_THRESHOLDS
     groups = {"high": [], "middle": [], "low": []}
     for index, row in enumerate(rows, start=1):
-        adverse_count = sum(row["outcome_counts"][outcome] for outcome in PRIORITY_OUTCOMES)
         matched = row["paired_n"]
-        if 100 * adverse_count >= high * matched:
+        at_risk_count = row["at_risk_count"]
+        if 100 * at_risk_count >= high * matched:
             key = "high"
-        elif 100 * adverse_count >= low * matched:
+        elif 100 * at_risk_count >= low * matched:
             key = "middle"
         else:
             key = "low"
         groups[key].append((index, row))
-    return [(key, members) for key, members in groups.items() if members]
+    return [(key, groups[key]) for key in ("low", "middle", "high") if groups[key]]
 
 
 def pack_organization_circles(members: list[tuple[int, dict]]) -> dict:
@@ -256,12 +260,7 @@ def build_exploration_context(
             cluster = pack_organization_circles(members)
             cluster["risk_group"] = key
             counts = cluster["outcome_counts"]
-            cluster["priority_risk_pct"] = calculate_percentage(
-                sum(counts[outcome] for outcome in PRIORITY_OUTCOMES), cluster["paired_n"]
-            )
-            cluster["net_movement"] = calculate_percentage(
-                counts["deteriorating_pct"] - counts["improving_pct"], cluster["paired_n"]
-            )
+            cluster["current_risk_pct"] = calculate_percentage(cluster["at_risk_count"], cluster["paired_n"])
             pattern_groups.append(cluster)
             for _, row in members:
                 row["cluster_number"] = number
@@ -373,12 +372,20 @@ def build_cumulative_age_chart(trajectory_rows, ages_by_year, minimum_cell_size)
         reporting_age = ages_by_year[years[-1]].get(person)
         if reporting_age is not None and reporting_age > 0:
             band = risks[reporting_age // 5 * 5]
-            if row["status_transition"] == "borderline_to_borderline":
-                band["persistent_borderline_pct"] += 1
+            before, after = statuses
+            if before == after == "normal":
+                outcome = "persistent_normal_pct"
+            elif before == after == "borderline":
+                outcome = "persistent_borderline_pct"
+            elif before == after == "abnormal":
+                outcome = "persistent_abnormal_pct"
             elif classify_risk_direction(*statuses) == "higher_risk":
-                band["deteriorating_pct"] += 1
-            elif row["status_transition"] == "abnormal_to_abnormal":
-                band["persistent_abnormal_pct"] += 1
+                outcome = "deteriorating_pct"
+            elif after == "normal":
+                outcome = "returned_normal_pct"
+            else:
+                outcome = "improving_pct"
+            band[outcome] += 1
         for year, status in zip(years, statuses):
             age = ages_by_year[year].get(person)
             if status == "abnormal" and age is not None and age > 0:
@@ -400,7 +407,7 @@ def build_cumulative_age_chart(trajectory_rows, ages_by_year, minimum_cell_size)
                 series.append(dict(year=year, count=None if suppressed else count, cumulative=running[year]))
             risk_counts = {
                 key: None if 0 < risks[start][key] < minimum_cell_size else risks[start][key]
-                for key in PRIORITY_OUTCOMES
+                for key in OUTCOME_KEYS
             }
             bands.append(dict(start=start, upper=start + 4, series=series, risk_counts=risk_counts))
     return dict(bands=bands, years=years, max_total=max(running.values()), has_suppressed=has_suppressed,
@@ -457,14 +464,24 @@ def load_grouped_exploration_results(
     results: list[dict] = []
     for group_name, rows in grouped.items():
         paired_n = len(rows)
-        outcome_counts = {
-            key: sum(row["risk_direction"] == direction for row in rows)
-            for key, direction in (("improving_pct", "lower_risk"), ("deteriorating_pct", "higher_risk"))
-        }
-        for key, transition in (("persistent_normal_pct", "normal_to_normal"),
-                                ("persistent_borderline_pct", "borderline_to_borderline")):
-            outcome_counts[key] = sum(row["status_transition"] == transition for row in rows)
-        outcome_counts["persistent_abnormal_pct"] = sum(row["status_transition"] == "abnormal_to_abnormal" for row in rows)
+        outcome_counts = dict.fromkeys((
+            "persistent_normal_pct", "persistent_borderline_pct", "persistent_abnormal_pct",
+            "deteriorating_pct", "improving_pct", "returned_normal_pct",
+        ), 0)
+        for row in rows:
+            before, after = row["status_transition"].split("_to_")
+            if before == after == "normal":
+                outcome_counts["persistent_normal_pct"] += 1
+            elif before == after == "borderline":
+                outcome_counts["persistent_borderline_pct"] += 1
+            elif before == after == "abnormal":
+                outcome_counts["persistent_abnormal_pct"] += 1
+            elif row["risk_direction"] == "higher_risk":
+                outcome_counts["deteriorating_pct"] += 1
+            elif after == "normal":
+                outcome_counts["returned_normal_pct"] += 1
+            else:
+                outcome_counts["improving_pct"] += 1
         results.append({
             "group": group_name,
             "paired_n": paired_n,
@@ -486,6 +503,15 @@ def load_grouped_exploration_results(
                 row["person_key"] for row in rows
                 if row["status_transition"].endswith(("_to_borderline", "_to_abnormal"))
             })
+
+    if dimension == "department":
+        return sorted(
+            results,
+            key=lambda row: (
+                -row["at_risk_count"] / row["paired_n"],
+                row["group"].lower(),
+            ),
+        )
 
     return sorted(
         results,

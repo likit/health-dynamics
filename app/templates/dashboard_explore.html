@@ -73,16 +73,17 @@
 {% set rate_labels = explore_copy.risk_stages %}
 {% set low, high = exploration.priority_risk_thresholds %}
 {% set risk_groups = {
-  'high': ('สัดส่วนความเสี่ยงสูง (>= %s%%)' if is_thai else 'Combined risk ≥ %s%%') | format(high),
-  'middle': ('สัดส่วนความเสี่ยงปานกลาง (%s - %s%%)' if is_thai else 'Combined risk %s–<%s%%') | format(low, high),
-  'low': ('สัดส่วนความเสี่ยงต่ำ (< %s%%)' if is_thai else 'Combined risk < %s%%') | format(low)
+  'high': ('ความเสี่ยงสูงในปีรายงาน (>= %s%%)' if is_thai else 'Reporting-year risk ≥ %s%%') | format(high),
+  'middle': ('ความเสี่ยงปานกลางในปีรายงาน (%s - %s%%)' if is_thai else 'Reporting-year risk %s–<%s%%') | format(low, high),
+  'low': ('ความเสี่ยงต่ำในปีรายงาน (< %s%%)' if is_thai else 'Reporting-year risk < %s%%') | format(low)
 } %}
 {% set show_stacked_outcomes = exploration.dimension in ['department', 'age_group'] %}
 {% set outcome_colors = {
-  'persistent_normal_pct': '#2563b8',
+  'persistent_normal_pct': '#1b5e20',
+  'returned_normal_pct': '#6b8e23',
   'improving_pct': '#008a85',
-  'persistent_borderline_pct': '#e6ac13',
   'deteriorating_pct': '#d35c16',
+  'persistent_borderline_pct': '#e6ac13',
   'persistent_abnormal_pct': '#b72243'
 } %}
 {% include "dashboard/_exploration_brief.html" %}
@@ -142,9 +143,12 @@
       {% endif %}
       <div class="table-container">
         {% set patterns = [
-          ('improving_pct', 'improving'),
-          ('persistent_normal_pct', 'stable-normal'),
-          ('deteriorating_pct', 'deteriorating')
+          ('persistent_normal_pct', ''),
+          ('returned_normal_pct', ''),
+          ('improving_pct', ''),
+          ('deteriorating_pct', ''),
+          ('persistent_borderline_pct', ''),
+          ('persistent_abnormal_pct', '')
         ] %}
         {% set maxima = {} %}
         {% for key, icon in patterns %}
@@ -165,14 +169,6 @@
                   {% if show_stacked_outcomes %}
                   <span class="explore-table-outcome-swatch" style="background-color: {{ outcome_colors[key] }}" aria-hidden="true"></span>
                   {% elif icon %}<img src="{{ url_for('static', filename='archetypes/' ~ icon ~ '.svg') }}" width="28" height="28" alt="">{% endif %}
-                  {{ rate_labels[key] }}
-                </span>
-              </th>
-              {% endfor %}
-              {% for key in ('persistent_borderline_pct', 'persistent_abnormal_pct') %}
-              <th scope="col">
-                <span class="explore-rate-heading">
-                  {% if show_stacked_outcomes %}<span class="explore-table-outcome-swatch" style="background-color: {{ outcome_colors[key] }}" aria-hidden="true"></span>{% endif %}
                   {{ rate_labels[key] }}
                 </span>
               </th>
@@ -216,8 +212,6 @@
                 </div>
               </td>
               {% endfor %}
-              <td>{{ "%.1f"|format(row.persistent_borderline_pct) }}%</td>
-              <td>{{ "%.1f"|format(row.persistent_abnormal_pct) }}%</td>
             </tr>
             {% endfor %}
           </tbody>

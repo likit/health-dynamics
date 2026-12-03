@@ -264,6 +264,9 @@ body.briefing-dashboard {
   background: var(--hd-surface-soft);
   list-style: none;
 }
+.explore-pattern-group--low .explore-cluster { border-color: #478a5e; background: rgba(46, 125, 80, .18); }
+.explore-pattern-group--middle .explore-cluster { border-color: #ae8422; background: rgba(196, 145, 30, .2); }
+.explore-pattern-group--high .explore-cluster { border-color: #b65353; background: rgba(184, 62, 62, .17); }
 .explore-cluster-member {
   container-type: inline-size;
   position: absolute;
@@ -349,14 +352,24 @@ body.briefing-dashboard {
 }
 .explore-outcome-stack > span { flex: var(--outcome-count) 0 0; }
 .ncd-percentage-chart { margin-inline: 0; padding: 1rem; border: 1px solid var(--hd-line); border-radius: var(--hd-radius-panel); background: var(--hd-surface-soft); }
+.ncd-category-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: 0 0 .8rem; color: var(--hd-muted); font-size: .8rem; }
+.ncd-category-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.ncd-category-swatch { width: .75rem; height: .75rem; flex: none; border-radius: 50%; }
+.ncd-category-swatch.is-borderline { background: #eab308; }
+.ncd-category-swatch.is-disease { background: #8b1e1e; }
 .ncd-percentage-axis { display: flex; justify-content: space-between; margin-inline: 3.6rem 4.6rem; color: var(--hd-muted); font-size: .75rem; }
 .ncd-percentage-group { margin-top: .7rem; }
 .ncd-percentage-group h3 { margin-bottom: .3rem; color: var(--hd-ink); font-size: .9rem; font-weight: 650; }
-.ncd-percentage-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 4rem; align-items: center; gap: .6rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.ncd-percentage-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 4rem; align-items: center; gap: .35rem .6rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .ncd-percentage-row strong { text-align: right; }
-.ncd-percentage-track { height: .6rem; overflow: hidden; border-radius: 99px; background: var(--hd-line); }
-.ncd-percentage-track > span { display: block; height: 100%; border-radius: inherit; background: #64748b; }
-.ncd-percentage-row.is-reporting-year .ncd-percentage-track > span { background: var(--hd-accent); }
+.ncd-percentage-track { display: flex; height: .8rem; overflow: hidden; border-radius: 99px; background: var(--hd-line); }
+.ncd-percentage-track > span { display: block; height: 100%; }
+.ncd-percentage-track > .is-borderline { background: #eab308; }
+.ncd-percentage-track > .is-disease { background: #8b1e1e; }
+.ncd-segment-counts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .15rem .9rem; color: var(--hd-muted); font-size: .74rem; line-height: 1.4; }
+.ncd-segment-counts .is-borderline { color: #8a6500; }
+.ncd-segment-counts .is-disease { color: #8b1e1e; }
+.ncd-percentage-row.is-reporting-year > span:first-child { font-weight: 700; }
 .ncd-venn-figure { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; margin-inline: 0; }
 .ncd-venn-years { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
 .ncd-venn-years > section { min-width: 0; padding: .85rem; border: 1px solid var(--hd-line); border-radius: var(--hd-radius-panel); }
