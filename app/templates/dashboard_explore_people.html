@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ 'วิเคราะห์ผลตามส่วนงาน' if locale == 'th' else 'Organization outcome analysis' }} | Health Dynamics{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">{% endblock %}
+{% block body_class %}briefing-dashboard{% endblock %}
+{% block content %}
+<section class="mb-5">
+  <a class="button is-light mb-4" href="{{ url_for('main.dashboard_explore', lang=locale, organization_id=selected_organization_id, year=exploration.year, previous_year=exploration.previous_year, metric=group_metric, dimension='department') }}">{{ 'กลับไปยังกลุ่มส่วนงาน' if locale == 'th' else 'Back to organization groups' }}</a>
+  <p class="decision-kicker is-size-7 has-text-weight-semibold has-text-grey is-uppercase mb-2">{{ 'การวิเคราะห์เชิงลึก' if locale == 'th' else 'Deep analysis' }}</p>
+  <h1 class="title is-2">{{ 'ผลตรวจแยกตามส่วนงาน' if locale == 'th' else 'Outcomes by organization' }} · {{ ('ความเสี่ยงต่ำ' if risk_group == 'low' else 'ความเสี่ยงปานกลาง' if risk_group == 'middle' else 'ความเสี่ยงสูง') if locale == 'th' else ('Low-risk group' if risk_group == 'low' else 'Moderate-risk group' if risk_group == 'middle' else 'High-risk group') }}</h1>
+  <p>{{ 'เลือกตัวชี้วัดและสถานะเพื่อกำหนดกลุ่มบุคลากร จากนั้นเลือกตัวชี้วัดที่ต้องการแสดงผลปกติ เฝ้าระวัง และผิดปกติ' if locale == 'th' else 'Choose a cohort parameter and transition state, then choose the parameter whose normal, borderline, and abnormal shares you want to view.' }}</p>
+</section>
+
+<form class="box section-card mb-5" method="get" action="{{ url_for('main.dashboard_explore_people') }}">
+  {% if selected_organization_id is not none %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+  <input type="hidden" name="group_metric" value="{{ group_metric }}">
+  <input type="hidden" name="risk_group" value="{{ risk_group }}">
+  <input type="hidden" name="year" value="{{ exploration.year }}">
+  <input type="hidden" name="previous_year" value="{{ exploration.previous_year }}">
+  <input type="hidden" name="lang" value="{{ locale }}">
+  <div class="field is-grouped is-grouped-multiline is-align-items-flex-end">
+    <div class="control">
+      <label class="label" for="people-chart-metric">{{ 'ตัวชี้วัดสำหรับกำหนดกลุ่ม' if locale == 'th' else 'Cohort parameter' }}</label>
+      <div class="select"><select id="people-chart-metric" name="chart_metric">
+        {% for option in screening_metrics %}<option value="{{ option }}"{% if option == chart_metric %} selected{% endif %}>{{ metric_label(option) }}</option>{% endfor %}
+      </select></div>
+    </div>
+    <div class="control">
+      <label class="label" for="people-chart-state">{{ 'สถานะระหว่างสองปี' if locale == 'th' else 'Two-year transition state' }}</label>
+      <div class="select"><select id="people-chart-state" name="state">
+        {% for key in state_keys %}<option value="{{ key }}"{% if key == selected_state %} selected{% endif %}>{{ explore_copy.risk_stages[key] }}</option>{% endfor %}
+      </select></div>
+    </div>
+    <div class="control">
+      <label class="label" for="people-display-metric">{{ 'ตัวชี้วัดที่แสดงในแผนภูมิ' if locale == 'th' else 'Chart parameter' }}</label>
+      <div class="select"><select id="people-display-metric" name="display_metric">
+        {% for option in screening_metrics %}<option value="{{ option }}"{% if option == display_metric %} selected{% endif %}>{{ metric_label(option) }}</option>{% endfor %}
+      </select></div>
+    </div>
+    <div class="control"><button class="button is-primary" type="submit">{{ 'แสดงแผนภูมิ' if locale == 'th' else 'Show chart' }}</button></div>
+  </div>
+</form>
+
+<section class="box section-card" aria-labelledby="outcome-chart-title">
+  <h2 id="outcome-chart-title" class="title is-4">{{ metric_label(display_metric) }} · {{ exploration.year }}</h2>
+  <p class="table-caption mb-3">{{ metric_label(chart_metric) }} · {{ chart_transition_label }} · {{ 'คำนวณสัดส่วนในกลุ่มบุคลากรที่เลือกซึ่งมีผลปีรายงานของตัวชี้วัดที่แสดง และทั้งสามสถานะรวมกันเป็น 100%' if locale == 'th' else 'Percentages are among people in the selected cohort with a classifiable reporting-year value for the chart parameter; the three status bars sum to 100%.' }}</p>
+  <ul class="organization-outcome-legend mb-4">
+    {% for status in ['normal', 'borderline', 'abnormal'] %}
+    <li><span class="organization-outcome-swatch is-{{ status }}" aria-hidden="true"></span><span><strong>{{ chart_state_labels[status] }}</strong><small class="is-block">{{ chart_criteria[status] }}</small></span></li>
+    {% endfor %}
+  </ul>
+  {% if chart_rows | selectattr('denominator') | list %}
+  <section class="people-ai-summary-section mb-5" aria-labelledby="people-ai-summary-title">
+    <h3 id="people-ai-summary-title" class="title is-5 mb-2">{{ 'สรุปผลด้วย AI' if locale == 'th' else 'AI summary' }}</h3>
+    <p class="table-caption mb-3">{{ 'สร้างสรุปจากตัวเลขรวมที่แสดงสำหรับกลุ่มและตัวชี้วัดที่เลือก' if locale == 'th' else 'Generate a short summary of the displayed organization-level results.' }}</p>
+    <form method="post" action="{{ url_for('main.dashboard_explore_people_summary', lang=locale, organization_id=selected_organization_id) }}"
+          hx-post="{{ url_for('main.dashboard_explore_people_summary', lang=locale, organization_id=selected_organization_id) }}"
+          hx-target="#people-ai-summary-output" hx-swap="innerHTML" hx-disabled-elt="find button"
+          hx-indicator="#people-ai-summary-loading"
+          hx-request='{"timeout":120000}'>
+      <input type="hidden" name="group_metric" value="{{ group_metric }}">
+      <input type="hidden" name="chart_metric" value="{{ chart_metric }}">
+      <input type="hidden" name="display_metric" value="{{ display_metric }}">
+      <input type="hidden" name="state" value="{{ selected_state }}">
+      <input type="hidden" name="risk_group" value="{{ risk_group }}">
+      <input type="hidden" name="year" value="{{ exploration.year }}">
+      <input type="hidden" name="previous_year" value="{{ exploration.previous_year }}">
+      <input type="hidden" name="chart_json" value='{{ chart_json | tojson }}'>
+      <button class="button is-primary" type="submit">{{ 'สร้างสรุป' if locale == 'th' else 'Generate summary' }}</button>
+    </form>
+    <div id="people-ai-summary-loading" class="people-ai-loading htmx-indicator">
+      {% set loader_classes = 'hd-loader hd-loader-compact' %}
+      {% set message = 'กำลังสร้างสรุป…' if locale == 'th' else 'Generating summary…' %}
+      {% include "_loader.html" %}
+    </div>
+    <div id="people-ai-summary-output" class="mt-4" aria-live="polite"></div>
+  </section>
+  {% endif %}
+  {% if chart_rows | selectattr('denominator') | list %}
+  <div class="organization-outcome-pies" data-outcome-rows='{{ chart_json | tojson }}' data-status-labels='{{ chart_state_labels | tojson }}' data-transition-label="{{ chart_transition_label }}" data-display-metric="{{ metric_label(display_metric) }}" aria-label="{{ metric_label(display_metric) }} · {{ chart_transition_label }} · {{ exploration.year }}">
+  </div>
+  {% else %}<p class="notification is-light">{{ 'ข้อมูลไม่เพียงพอสำหรับแสดงแผนภูมิ' if locale == 'th' else 'There is not enough classifiable data to chart.' }}</p>{% endif %}
+  <details class="mt-4">
+    <summary>{{ 'ดูข้อมูลตัวเลข' if locale == 'th' else 'View values' }}</summary>
+    <div class="table-container mt-3">
+      <table class="table is-fullwidth is-narrow">
+        <thead><tr><th>{{ 'ส่วนงาน' if locale == 'th' else 'Organization' }}</th>{% for status in ['normal', 'borderline', 'abnormal'] %}<th>{{ chart_state_labels[status] }} · n</th><th>%</th>{% endfor %}<th>{{ 'จำนวนในกลุ่มที่วิเคราะห์' if locale == 'th' else 'Cohort n' }}</th></tr></thead>
+        <tbody>{% for row in chart_rows %}<tr><th scope="row">{{ row.organization }}</th>
+          {% if row.denominator is none %}<td colspan="7">{{ 'ซ่อนตามเกณฑ์ความเป็นส่วนตัว' if locale == 'th' else 'Suppressed by privacy threshold' }}</td>
+          {% else %}{% for status in ['normal', 'borderline', 'abnormal'] %}<td>{{ row[status ~ '_count'] }}</td><td>{{ '%.1f%%'|format(row[status ~ '_percentage']) }}</td>{% endfor %}<td>{{ row.denominator }}</td>{% endif %}
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+</section>
+<script defer src="{{ url_for('static', filename='organization-outcome-chart.js') }}"></script>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include "dashboard/_htmx.html" %}
+{% endblock %}

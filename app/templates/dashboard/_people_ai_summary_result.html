@@ -1,0 +1,16 @@
+{% if error %}
+<div class="notification is-danger is-light mb-0" role="alert">{{ error }}</div>
+{% elif answer %}
+{% if summary_sections %}
+<div class="people-ai-summary-grid">
+  {% for section in summary_sections %}
+  <article class="people-ai-summary-block">
+    <h4 class="title is-6">{{ section.title }}</h4>
+    {% for paragraph in section.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+    {% if section.bullets %}<ul>{% for bullet in section.bullets %}<li>{{ bullet }}</li>{% endfor %}</ul>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}<div class="content people-ai-summary-output mb-2">{{ answer }}</div>{% endif %}
+<p class="table-caption mb-0">{{ 'สรุปโดย AI' if current_locale == 'th' else 'AI-generated summary' }}{% if model %} · {{ model }}{% endif %}</p>
+{% endif %}

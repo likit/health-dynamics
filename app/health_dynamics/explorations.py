@@ -7,7 +7,7 @@ from sqlalchemy.orm import aliased
 
 from app import db
 from analytics.health_profile import TG_HDL_RATIO, TG_HDL_RESEARCH_CUTOFF, load_tg_hdl_ratios
-from analytics.organization_scope import descendant_keys, snapshot_scope, visit_organization_labels
+from analytics.organization_scope import descendant_keys, snapshot_scope, trajectory_scope, visit_organization_labels
 from analytics.risk_rules import classify_screening_bp, classify_status
 from analytics.trajectory import classify_risk_direction
 from app.health_dynamics.localization import (
@@ -208,7 +208,7 @@ def build_exploration_context(
     show_age_chart = metric == "BMI" and dimension == "age_group" and pattern == "persistent_abnormal"
     ages = load_ages_for_year(year, organization_key=organization_key) if dimension in {"age_group", "department"} else None
     if show_age_chart and endpoint_rows is None:
-        endpoint_rows = load_trajectory_dimension_rows(year=year, previous_year=previous_year, metric=metric)
+        endpoint_rows = load_trajectory_dimension_rows(year=year, previous_year=previous_year, metric=metric, organization_key=organization_key)
     grouped_results = load_grouped_exploration_results(
         year=year,
         previous_year=previous_year,
@@ -519,7 +519,7 @@ def load_grouped_exploration_results(
     )
 
 
-def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str) -> list[dict]:
+def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str, organization_key=None) -> list[dict]:
     from_date = aliased(DimDate)
     to_date = aliased(DimDate)
     rows = (
@@ -540,6 +540,7 @@ def load_trajectory_dimension_rows(*, year: int, previous_year: int, metric: str
             DimMeasure.measure_code == metric,
             from_date.checkup_year == previous_year,
             to_date.checkup_year == year,
+            trajectory_scope(organization_key),
         )
         .order_by(to_date.checkup_date.desc(), from_date.checkup_date.desc(), FactHealthTrajectory.trajectory_key.desc())
         .all()

@@ -61,7 +61,13 @@
     {% set cluster_id = 'explore-cluster-outcomes-' ~ loop.index %}
     {% set cluster_label = risk_groups[cluster.risk_group] %}
     <figure class="explore-pattern-group explore-pattern-group--{{ cluster.risk_group }}" style="--cluster-width: min({{ '%.2f' | format(cluster.diameter) }}px, {{ '%.4f' | format(100 * cluster.diameter / largest_diameter) }}cqw)">
-      <figcaption class="explore-cluster-label">{{ risk_groups[cluster.risk_group] }}</figcaption>
+      <figcaption class="explore-cluster-label">
+        <span class="explore-cluster-rank" aria-hidden="true">{{ loop.index }}</span>
+        <span class="explore-cluster-label-copy">
+          <strong>{{ 'เป้าหมายสุขภาพที่ดี' if is_thai and cluster.risk_group == 'low' else 'กลุ่มเฝ้าระวัง' if is_thai and cluster.risk_group == 'middle' else 'กลุ่มที่ควรได้รับการสนับสนุน' if is_thai else 'Health goal' if cluster.risk_group == 'low' else 'Watch' if cluster.risk_group == 'middle' else 'Priority support' }}</strong>
+          <span>{{ risk_groups[cluster.risk_group] }}</span>
+        </span>
+      </figcaption>
       <ul id="explore-cluster-{{ loop.index }}" class="explore-cluster" tabindex="0" aria-label="{{ cluster_label }}" aria-describedby="{{ cluster_id }}">
         {% for index, row, x, y, size in cluster.members %}
         {% set campus = (row.campuses | join(', ')) if row.campuses else campus_unknown %}
@@ -113,6 +119,10 @@
         </table>
         <small>{{ 'ช่วงร้อยละคำนวณจากแต่ละส่วนงานในกลุ่ม' if is_thai else 'Ranges compare organizations within this cluster.' }}</small>
       </div>
+      <a class="button is-small is-light explore-cluster-deep-link"
+         href="{{ url_for('main.dashboard_explore_people', lang=current_locale, organization_id=selected_organization_id, year=exploration.year, previous_year=exploration.previous_year, group_metric=exploration.metric, chart_metric=exploration.metric, risk_group=cluster.risk_group) }}">
+        {{ 'วิเคราะห์เชิงลึก' if is_thai else 'Deep analysis' }}
+      </a>
     </figure>
     {% endfor %}
   </div>

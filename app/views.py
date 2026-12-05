@@ -13,7 +13,10 @@ from flask import Blueprint, abort, current_app, has_request_context, jsonify, r
 from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
 from app.health_dynamics.executive_briefs import load_or_create_executive_brief
-from app.health_dynamics.explorations import EXPLORE_SCREENING_METRICS, build_exploration_context
+from app.health_dynamics.explorations import (
+    EXPLORE_SCREENING_METRICS, build_exploration_context,
+    load_bp_exploration_movements, load_tg_hdl_exploration_movements,
+)
 from app.health_dynamics.person_summaries import load_or_create_person_health_summary
 from app.health_dynamics.localization import (
     build_dashboard_copy,
@@ -37,18 +40,19 @@ from analytics.markov_forecast import (
     forecast_next_state,
     load_current_state_counts,
 )
-from analytics.health_profile import PROFILE_INDICATORS, build_health_profile
+from analytics.health_profile import PROFILE_INDICATORS, TG_HDL_RATIO, TG_HDL_RESEARCH_CUTOFF, build_health_profile, load_tg_hdl_ratios
 from analytics.organization_scope import snapshot_scope, measurement_scope, trajectory_scope, visit_organization_labels
 from analytics.visual_insights import build_summary_visual_candidates, select_visual_insight
 from analytics.llm_client import (
     LocalLLMError,
     answer_dashboard_question,
     generate_dashboard_summary,
+    generate_exploration_brief,
     generate_forecast_interpretation,
 )
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import BMI_NORMAL_MIN, BMI_OBESITY_MIN, BMI_OVERWEIGHT_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_screening_bp, classify_status
-from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements
+from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements, load_snapshot_population, load_year_measure_maps
 from app.models import (
     DimCampus,
     DimDate,
@@ -655,6 +659,360 @@ def dashboard_explore():
         exploration_brief_url=url_for("main.dashboard_explore", brief=1, lang=locale, year=year, previous_year=previous, **scope),
         explore_copy=build_explore_copy(locale=locale),
     ), {"Cache-Control": "no-store", "Vary": "HX-Request"}
+
+
+@main_bp.route("/dashboard/explore/people")
+def dashboard_explore_people():
+    locale = get_current_locale()
+    organization_key = selected_organization_key()
+    year = request.args.get("year", type=int)
+    previous = request.args.get("previous_year", type=int)
+    group_metric = request.args.get("group_metric", type=str) or request.args.get("metric", type=str)
+    chart_metric = request.args.get("chart_metric", type=str) or group_metric
+    display_metric = request.args.get("display_metric", type=str) or "BP"
+    selected_state = request.args.get("state", type=str) or "persistent_abnormal_pct"
+    risk_group = request.args.get("risk_group", type=str)
+    if risk_group not in {"low", "middle", "high"}:
+        abort(400, description="Invalid risk group.")
+    if chart_metric not in EXPLORE_SCREENING_METRICS or display_metric not in EXPLORE_SCREENING_METRICS:
+        abort(400, description="Invalid screening parameter.")
+    state_keys = (
+        "persistent_normal_pct", "returned_normal_pct", "improving_pct",
+        "deteriorating_pct", "persistent_borderline_pct", "persistent_abnormal_pct",
+    )
+    if selected_state not in state_keys:
+        abort(400, description="Invalid screening state.")
+    exploration = build_exploration_context(
+        year=year, previous_year=previous, metric=group_metric, dimension="department", pattern=None,
+        locale=locale, organization_key=organization_key,
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+    )
+    if not exploration.get("available"):
+        abort(404, description="No matched screening data is available for this group.")
+    departments = {row["group"] for row in exploration["results"] if row.get("risk_group") == risk_group}
+    if not departments:
+        abort(404, description="No organizations are in this group.")
+    if chart_metric == "BP":
+        movements = load_bp_exploration_movements(previous, year, organization_key)
+    elif chart_metric == TG_HDL_RATIO:
+        movements = load_tg_hdl_exploration_movements(previous, year, organization_key)
+    else:
+        movements = [
+            row for row in load_selected_year_movements(previous, year, organization_key=organization_key)
+            if row["measure_code"] == chart_metric
+        ]
+
+    if display_metric == "BP":
+        current_rows = (
+            db.session.query(FactPersonCheckupSnapshot.person_key,
+                             FactPersonCheckupSnapshot.systolic_bp,
+                             FactPersonCheckupSnapshot.diastolic_bp)
+            .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
+            .filter(DimDate.checkup_year == year, snapshot_scope(organization_key))
+            .order_by(DimDate.checkup_date.desc(), FactPersonCheckupSnapshot.snapshot_key.desc())
+            .all()
+        )
+        display_statuses = {}
+        for person_key, systolic, diastolic in current_rows:
+            status = classify_screening_bp(systolic, diastolic)
+            if status != "unknown":
+                display_statuses.setdefault(person_key, status)
+    elif display_metric == TG_HDL_RATIO:
+        participants = load_snapshot_population(year, organization_key=organization_key)
+        ratios = load_tg_hdl_ratios(year, participants, organization_key)
+        display_statuses = {
+            person_key: "abnormal" if value >= TG_HDL_RESEARCH_CUTOFF else "normal"
+            for person_key, value in ratios.items()
+        }
+    else:
+        display_values = load_year_measure_maps(year, organization_key=organization_key).get(display_metric, {})
+        display_statuses = {
+            person_key: classify_status(display_metric, value)
+            for person_key, value in display_values.items()
+        }
+
+    state_people = defaultdict(set)
+    seen_primary = set()
+    for row in movements:
+        department = (row.get("department") or "").strip() or ("ยังไม่ได้จัดสรร" if locale == "th" else "Unassigned")
+        if department not in departments:
+            continue
+        person_key = row["person_key"]
+        if (department, person_key) in seen_primary:
+            continue
+        before, after = row["status_transition"].split("_to_")
+        if before not in {"normal", "borderline", "abnormal"} or after not in {"normal", "borderline", "abnormal"}:
+            continue
+        if before == after == "normal":
+            outcome = "persistent_normal_pct"
+        elif after == "normal":
+            outcome = "returned_normal_pct"
+        elif row.get("risk_direction") == "higher_risk":
+            outcome = "deteriorating_pct"
+        elif row.get("risk_direction") == "lower_risk":
+            outcome = "improving_pct"
+        elif before == after == "borderline":
+            outcome = "persistent_borderline_pct"
+        elif before == after == "abnormal":
+            outcome = "persistent_abnormal_pct"
+        else:
+            continue
+        seen_primary.add((department, person_key))
+        if outcome == selected_state:
+            state_people[department].add(person_key)
+
+    minimum_cell_size = current_app.config.get("MIN_CELL_SIZE", 5)
+    chart_rows = []
+    statuses = ("normal", "borderline", "abnormal")
+    for department in sorted(departments, key=str.casefold):
+        status_counts = Counter(
+            display_statuses[person_key]
+            for person_key in state_people[department]
+            if display_statuses.get(person_key) in statuses
+        )
+        denominator = sum(status_counts.values())
+        small_cell = any(0 < status_counts[status] < minimum_cell_size for status in statuses)
+        suppressed = denominator < minimum_cell_size or small_cell
+        row = {"organization": department, "denominator": None if suppressed else denominator}
+        percentages = {status: None for status in statuses}
+        if not suppressed:
+            raw_tenths = {status: 1000 * status_counts[status] / denominator for status in statuses}
+            rounded_tenths = {status: int(raw_tenths[status]) for status in statuses}
+            remainder = 1000 - sum(rounded_tenths.values())
+            for status in sorted(statuses, key=lambda key: raw_tenths[key] - rounded_tenths[key], reverse=True)[:remainder]:
+                rounded_tenths[status] += 1
+            percentages = {status: rounded_tenths[status] / 10 for status in statuses}
+        for status in statuses:
+            count = status_counts[status]
+            row[f"{status}_count"] = None if suppressed else count
+            row[f"{status}_percentage"] = percentages[status]
+        chart_rows.append(row)
+    chart_state_labels = {
+        "normal": "อยู่ในเกณฑ์ปกติ" if locale == "th" else "Normal",
+        "borderline": "อยู่ในกลุ่มเฝ้าระวัง" if locale == "th" else "Borderline",
+        "abnormal": "อยู่ในกลุ่มผิดปกติ" if locale == "th" else "Abnormal",
+    }
+    if display_metric == "BMI":
+        chart_criteria = {
+            "normal": "18.5 ≤ BMI < 23 kg/m²" if locale == "th" else "18.5 ≤ BMI < 23 kg/m²",
+            "borderline": "23 ≤ BMI < 25 kg/m²" if locale == "th" else "23 ≤ BMI < 25 kg/m²",
+            "abnormal": "BMI < 18.5 หรือ BMI ≥ 25 kg/m²" if locale == "th" else "BMI < 18.5 or BMI ≥ 25 kg/m²",
+        }
+    elif display_metric == "BP":
+        chart_criteria = {
+            "normal": "ตัวบน < 130 และตัวล่าง < 80 mmHg" if locale == "th" else "Systolic <130 and diastolic <80 mmHg",
+            "borderline": "ตัวบน 130–139 หรือตัวล่าง 80–89 mmHg โดยไม่มีค่าผิดปกติ" if locale == "th" else "Systolic 130–139 or diastolic 80–89 mmHg, with neither in the abnormal range",
+            "abnormal": "ตัวบน ≥ 140 หรือตัวล่าง ≥ 90 mmHg" if locale == "th" else "Systolic ≥140 or diastolic ≥90 mmHg",
+        }
+    elif display_metric == TG_HDL_RATIO:
+        chart_criteria = {
+            "normal": f"TG/HDL-C < {TG_HDL_RESEARCH_CUTOFF:g}" if locale == "th" else f"TG/HDL-C < {TG_HDL_RESEARCH_CUTOFF:g}",
+            "borderline": "ไม่มีเกณฑ์กลุ่มเฝ้าระวัง" if locale == "th" else "Not applicable; this indicator uses two categories",
+            "abnormal": f"TG/HDL-C ≥ {TG_HDL_RESEARCH_CUTOFF:g}" if locale == "th" else f"TG/HDL-C ≥ {TG_HDL_RESEARCH_CUTOFF:g}",
+        }
+    else:
+        rules = THRESHOLD_RULES[display_metric]
+        unit = "mg/dL"
+        normal_max = rules["normal_max"]
+        borderline_max = rules["borderline_max"]
+        chart_criteria = {
+            "normal": f"≤ {normal_max:g} {unit}",
+            "borderline": f"> {normal_max:g} to ≤ {borderline_max:g} {unit}",
+            "abnormal": f"> {borderline_max:g} {unit}",
+        }
+    chart_copy = build_explore_copy(locale=locale)
+    return render_template(
+        "dashboard_explore_people.html", exploration=exploration, risk_group=risk_group,
+        group_metric=group_metric, chart_metric=chart_metric, display_metric=display_metric,
+        selected_state=selected_state, state_keys=state_keys,
+        chart_rows=chart_rows, chart_json=chart_rows,
+        chart_state_labels=chart_state_labels,
+        chart_criteria=chart_criteria,
+        chart_transition_label=chart_copy["risk_stages"][selected_state],
+        screening_metrics=EXPLORE_SCREENING_METRICS,
+        explore_copy=chart_copy, minimum_cell_size=minimum_cell_size, locale=locale,
+    ), {"Cache-Control": "no-store"}
+
+
+@main_bp.route("/dashboard/explore/people/summary", methods=["POST"])
+def dashboard_explore_people_summary():
+    locale = get_current_locale()
+    minimum_cell_size = current_app.config.get("MIN_CELL_SIZE", 5)
+    try:
+        rows = json.loads(request.form.get("chart_json", ""))
+    except (TypeError, ValueError):
+        rows = None
+    group_metric = request.form.get("group_metric", "")
+    chart_metric = request.form.get("chart_metric", "")
+    display_metric = request.form.get("display_metric", "")
+    selected_state = request.form.get("state", "")
+    risk_group = request.form.get("risk_group", "")
+    year = request.form.get("year", type=int)
+    previous_year = request.form.get("previous_year", type=int)
+    state_keys = {"persistent_normal_pct", "returned_normal_pct", "improving_pct", "deteriorating_pct",
+                  "persistent_borderline_pct", "persistent_abnormal_pct"}
+    if (not isinstance(rows, list) or len(rows) > 300
+            or group_metric not in EXPLORE_SCREENING_METRICS
+            or chart_metric not in EXPLORE_SCREENING_METRICS
+            or display_metric not in EXPLORE_SCREENING_METRICS
+            or selected_state not in state_keys or risk_group not in {"low", "middle", "high"}
+            or year is None or previous_year is None or previous_year >= year):
+        return render_template("dashboard/_people_ai_summary_result.html", error=translate("explore.no_data", locale=locale))
+
+    verified_rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        organization = row.get("organization")
+        denominator = row.get("denominator")
+        counts = [row.get(f"{status}_count") for status in ("normal", "borderline", "abnormal")]
+        percentages = [row.get(f"{status}_percentage") for status in ("normal", "borderline", "abnormal")]
+        if (not isinstance(organization, str) or not organization.strip()
+                or not isinstance(denominator, int) or denominator < minimum_cell_size
+                or any(not isinstance(count, int) or isinstance(count, bool) or count < 0 for count in counts)
+                or sum(counts) != denominator
+                or any(not isinstance(value, (int, float)) or not isfinite(value) or value < 0 or value > 100 for value in percentages)
+                or any(0 < count < minimum_cell_size for count in counts)
+                or abs(sum(percentages) - 100) > 0.11):
+            continue
+        verified_rows.append({
+            "organization": organization.strip()[:180],
+            "people_in_cohort_with_chart_value": denominator,
+            **{status: {"people": count, "percent": percentage}
+               for status, count, percentage in zip(("normal", "borderline", "abnormal"), counts, percentages)},
+        })
+    if not verified_rows:
+        return render_template("dashboard/_people_ai_summary_result.html", error=translate("explore.no_data", locale=locale))
+
+    explore_copy = build_explore_copy(locale=locale)
+    cohort_state_label = explore_copy["risk_stages"][selected_state]
+    if locale == "th":
+        thai_state_descriptions = {
+            "persistent_normal_pct": "มีผลอยู่ในเกณฑ์ปกติทั้งสองปี",
+            "returned_normal_pct": "กลับมาอยู่ในเกณฑ์ปกติในปีที่สอง",
+            "improving_pct": "ผลตรวจดีขึ้นแต่ยังไม่ปกติ",
+            "deteriorating_pct": "ผลตรวจแย่ลง",
+            "persistent_borderline_pct": "มีผลอยู่ในกลุ่มเฝ้าระวังทั้งสองปี",
+            "persistent_abnormal_pct": "มีผลอยู่ในกลุ่มผิดปกติทั้งสองปี",
+        }
+        cohort_description = (
+            f"กลุ่มพนักงานที่ประเมินจากค่า {chart_metric} และ{thai_state_descriptions[selected_state]}"
+        )
+    else:
+        cohort_description = f"Employees assessed by {chart_metric} whose result {cohort_state_label}"
+    state_guidance = {
+        "persistent_normal_pct": (
+            "The cohort parameter was normal in both years; describe this as a stable normal pattern." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มอยู่ในเกณฑ์ปกติทั้งสองปี ให้อธิบายว่าเป็นรูปแบบปกติที่คงที่"
+        ),
+        "returned_normal_pct": (
+            "The cohort parameter moved from a non-normal category to normal in the reporting year." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มเปลี่ยนจากเกณฑ์ที่ไม่ปกติมาอยู่ในเกณฑ์ปกติในปีรายงาน"
+        ),
+        "improving_pct": (
+            "The cohort parameter improved to a less concerning category but remained non-normal in the reporting year." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มดีขึ้นไปอยู่ในเกณฑ์ที่น่ากังวลน้อยลง แต่ยังไม่ปกติในปีรายงาน"
+        ),
+        "deteriorating_pct": (
+            "The cohort parameter moved to a more concerning category in the reporting year." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มเปลี่ยนไปสู่เกณฑ์ที่น่ากังวลมากขึ้นในปีรายงาน"
+        ),
+        "persistent_borderline_pct": (
+            "The cohort parameter remained borderline in both years; describe this as persistent monitoring status." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มอยู่ในกลุ่มเฝ้าระวังทั้งสองปี ให้อธิบายว่าเป็นสถานะเฝ้าระวังที่ต่อเนื่อง"
+        ),
+        "persistent_abnormal_pct": (
+            "The cohort parameter remained abnormal in both years; describe this as a persistent abnormal screening pattern." if locale != "th"
+            else "ตัวชี้วัดที่ใช้กำหนดกลุ่มอยู่ในกลุ่มผิดปกติทั้งสองปี ให้อธิบายว่าเป็นรูปแบบผลคัดกรองผิดปกติที่ต่อเนื่อง"
+        ),
+    }
+    aggregated_context = {
+        "risk_group_basis": group_metric,
+        "cohort_parameter": chart_metric,
+        "cohort_transition_state": cohort_state_label,
+        "cohort_description": cohort_description,
+        "cohort_membership_constraint": state_guidance[selected_state],
+        "selected_state_interpretation_guidance": state_guidance[selected_state],
+        "organization_risk_group": risk_group,
+        "chart_parameter": display_metric,
+        "reporting_year": year,
+        "comparison_year": previous_year,
+        "chart_parameter_period": (
+            "reporting year only; these categories do not describe its year-to-year transition" if locale != "th"
+            else "จำแนกสถานะของตัวชี้วัดในแผนภูมิจากปีรายงานเท่านั้น ไม่ใช่การเปลี่ยนแปลงระหว่างสองปี"
+        ),
+        "classification_statuses": ["normal", "borderline", "abnormal"],
+        "privacy_minimum": minimum_cell_size,
+        "organization_summaries": verified_rows,
+    }
+    try:
+        answer, model = generate_exploration_brief(
+            aggregated_context,
+            base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+            model=current_app.config.get("LOCAL_LLM_MODEL"),
+            api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            locale=locale,
+        )
+        invalid_thai_claim = False
+        if locale == "th":
+            answer_lower = answer.casefold()
+            invalid_thai_claim = (
+                "มีแนวโน้ม" in answer
+                or "มีความสัมพันธ์" in answer
+                or "สัมพันธ์กับ" in answer
+                or (selected_state == "persistent_abnormal_pct" and cohort_description not in answer)
+                or (chart_metric == "BMI" and selected_state == "persistent_abnormal_pct"
+                    and ("bmi อยู่ในเกณฑ์เสี่ยง" in answer_lower or "ค่า bmi เสี่ยง" in answer_lower))
+            )
+        if invalid_thai_claim:
+            top_organizations = sorted(
+                verified_rows,
+                key=lambda row: (-row["abnormal"]["percent"], row["organization"].casefold()),
+            )[:3]
+            organization_facts = " และ ".join(
+                f"{row['organization']} ({row['abnormal']['percent']:.1f}%, n={row['people_in_cohort_with_chart_value']})"
+                for row in top_organizations
+            )
+            answer = (
+                f"Key Finding: {cohort_description} โดยในปี {year} สัดส่วนผู้มีค่า {display_metric} ผิดปกติสูงสุดในข้อมูลที่แสดง ได้แก่ {organization_facts}\n\n"
+                f"Interpretation: ตัวเลขนี้เป็นสัดส่วนผลตรวจ {display_metric} ในปีรายงาน เฉพาะพนักงานในกลุ่มที่เลือกและมีผลตรวจที่จำแนกได้ ไม่ได้แสดงแนวโน้มหรือความสัมพันธ์เชิงสาเหตุ\n\n"
+                f"Suggested Next Investigation: เปรียบเทียบจำนวนและสัดส่วนของแต่ละหน่วยงานกับกลุ่มสถานะอื่น โดยใช้เกณฑ์เดียวกัน"
+            )
+            model = f"{model} (validated summary)"
+        heading_map = {
+            "key finding": "ข้อค้นพบสำคัญ" if locale == "th" else "Key finding",
+            "headline": "ข้อค้นพบสำคัญ" if locale == "th" else "Key finding",
+            "interpretation": "การตีความ" if locale == "th" else "Interpretation",
+            "suggested next investigation": "สิ่งที่ควรตรวจสอบต่อ" if locale == "th" else "Suggested next investigation",
+        }
+        sections = []
+        active_section = None
+        for line in answer.splitlines():
+            stripped = line.strip().strip("*# ")
+            normalized = stripped.lower()
+            heading = next((key for key in heading_map if normalized == key or normalized.startswith(f"{key}:")), None)
+            if heading:
+                active_section = {"title": heading_map[heading], "paragraphs": [], "bullets": []}
+                sections.append(active_section)
+                remainder = stripped[len(heading):].lstrip(": ").strip()
+                if remainder:
+                    active_section["paragraphs"].append(remainder)
+            elif active_section and stripped:
+                if stripped.startswith(("- ", "• ", "* ")):
+                    active_section["bullets"].append(stripped[2:].strip())
+                else:
+                    active_section["paragraphs"].append(stripped)
+        if not any(section["paragraphs"] or section["bullets"] for section in sections):
+            sections = []
+        return render_template("dashboard/_people_ai_summary_result.html", answer=answer,
+                               summary_sections=sections, model=model)
+    except LocalLLMError:
+        current_app.logger.exception("Local LLM people chart summary generation failed")
+        error = translate("dashboard.status.llm_unavailable", locale=locale)
+    except Exception:
+        current_app.logger.exception("Unexpected error during people chart AI summary generation")
+        error = translate("dashboard.status.llm_unavailable", locale=locale)
+    return render_template("dashboard/_people_ai_summary_result.html", error=error)
 
 
 @main_bp.route("/dashboard/participation")
