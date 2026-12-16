@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}{{ exploration.title if exploration.available else explore_copy.page_title }} | Health Dynamics{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css', v='20261216-age-bar-label-6') }}">{% endblock %}
 {% block body_class %}briefing-dashboard{% endblock %}
 
 {% block content %}
@@ -141,6 +141,32 @@
       {% if exploration.age_chart %}
       {% include "dashboard/_bmi_age_chart.html" %}
       {% endif %}
+      {% if exploration.metric == 'LDL' and exploration.dimension == 'age_group' %}
+      <section class="explore-age-outcome-chart" aria-label="{{ 'ผลคัดกรองตามกลุ่มอายุ' if is_thai else 'Screening outcomes by age group' }}">
+        <ul class="explore-comparison-key" aria-label="{{ 'ผลลัพธ์' if is_thai else 'Outcomes' }}">
+          {% for key, color in outcome_colors.items() %}
+          <li><span class="explore-cluster-tooltip-swatch" style="background-color: {{ color }}" aria-hidden="true"></span>{{ rate_labels[key] }}</li>
+          {% endfor %}
+        </ul>
+        {% for row in exploration.results %}
+        <div class="explore-age-outcome-row">
+          <div class="explore-age-outcome-label"><strong>{{ row.group }}</strong><span>{{ '{:,}'.format(row.paired_n) }} {{ explore_copy.matched_employees|lower }}</span></div>
+          <div class="explore-age-outcome-visual">
+          <div class="explore-age-outcome-labels" aria-hidden="true">
+            {% for key, color in outcome_colors.items() %}
+            {% if row.outcome_counts[key] %}<span style="--outcome-count: {{ row.outcome_counts[key] }}">{{ '%.1f'|format(row[key]) }}%</span>{% endif %}
+            {% endfor %}
+          </div>
+          <div class="explore-outcome-stack explore-age-outcome-bar" role="img" aria-label="{{ row.group }} · {{ row.paired_n }} {{ explore_copy.matched_employees }} · {% for key, color in outcome_colors.items() %}{{ rate_labels[key] }} {{ '%.1f'|format(row[key]) }}%{% if not loop.last %}; {% endif %}{% endfor %}">
+            {% for key, color in outcome_colors.items() %}
+            {% if row.outcome_counts[key] %}<span style="--outcome-count: {{ row.outcome_counts[key] }}; background-color: {{ color }}" title="{{ rate_labels[key] }} · {{ '%.1f'|format(row[key]) }}%"></span>{% endif %}
+            {% endfor %}
+          </div>
+          </div>
+        </div>
+        {% endfor %}
+      </section>
+      {% else %}
       <div class="table-container">
         {% set patterns = [
           ('persistent_normal_pct', ''),
@@ -217,6 +243,7 @@
           </tbody>
         </table>
       </div>
+      {% endif %}
       <p id="explore-risk-outcomes-note" class="table-caption mt-3">{{ explore_copy.bmi_overlap_note if is_bmi else ('พนักงานที่จัดเกณฑ์ผลตรวจได้ทั้งสองปีจะถูกนับคนละครั้ง ผลรวมร้อยละอาจต่างจาก 100% เล็กน้อยจากการปัดเศษ' if is_thai else 'Each employee with classifiable results in both years is counted once. Percentages may differ slightly from 100% due to rounding.') }}</p>
     </div>
   </div>
@@ -236,6 +263,7 @@
 {% endif %}
 {% if exploration.available and exploration.dimension == 'department' %}
 <script defer src="{{ url_for('static', filename='explore-cluster-tooltip.js') }}"></script>
+<script defer src="{{ url_for('static', filename='explore-circle-donuts.js', v='20261216-grouped-donuts-14') }}"></script>
 {% endif %}
 {% if exploration.age_chart and (exploration.age_chart.max_total or exploration.age_chart.has_risk_counts) %}
 {% include "dashboard/_vega.html" %}

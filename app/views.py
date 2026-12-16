@@ -1,18 +1,21 @@
 from collections import Counter, defaultdict
 from datetime import datetime, UTC
-from math import hypot, isfinite, sqrt
+from math import cos, hypot, isfinite, sin, sqrt
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import json
+import queue
 import re
+import threading
+import time
 
 from sqlalchemy import desc, func, or_
 
-from flask import Blueprint, abort, current_app, has_request_context, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, abort, current_app, has_request_context, jsonify, redirect, render_template, request, session, stream_with_context, url_for
 
 from app import db
 from app.health_dynamics.exploration_briefs import load_or_create_exploration_brief
-from app.health_dynamics.executive_briefs import load_or_create_executive_brief
+from app.health_dynamics.executive_briefs import build_dashboard_verified_insights, load_or_create_executive_brief
 from app.health_dynamics.explorations import (
     EXPLORE_SCREENING_METRICS, build_exploration_context,
     load_bp_exploration_movements, load_tg_hdl_exploration_movements,
@@ -24,6 +27,7 @@ from app.health_dynamics.localization import (
     build_forecast_copy,
     build_participation_copy,
     get_current_locale,
+    localized_metric_label,
     translate,
 )
 from app.health_dynamics.insight_rules import (
@@ -46,13 +50,14 @@ from analytics.visual_insights import build_summary_visual_candidates, select_vi
 from analytics.llm_client import (
     LocalLLMError,
     answer_dashboard_question,
+    check_ai_service_availability,
     generate_dashboard_summary,
     generate_exploration_brief,
     generate_forecast_interpretation,
 )
 from analytics.narrative_generator import generate_executive_summary
 from analytics.risk_rules import BMI_NORMAL_MIN, BMI_OBESITY_MIN, BMI_OVERWEIGHT_MIN, HIGHER_IS_BETTER, THRESHOLD_RULES, classify_screening_bp, classify_status
-from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements, load_snapshot_population, load_year_measure_maps
+from analytics.yoy_brief import DASHBOARD_HIDDEN_MEASURES, YOY_MEASURE_CODES, generate_yoy_brief as generate_year_brief, load_available_years, load_selected_year_movements, load_snapshot_population, load_year_measure_maps
 from app.models import (
     DimCampus,
     DimDate,
@@ -70,6 +75,9 @@ from app.models import (
 )
 
 main_bp = Blueprint("main", __name__)
+_AI_STATUS_LOCK = threading.Lock()
+_AI_STATUS_CACHE = None
+_AI_STATUS_CACHE_AT = 0.0
 
 
 def selected_organization():
@@ -143,7 +151,8 @@ def generate_yoy_brief(*, locale="en", include_participation=True):
     if not has_request_context():
         return generate_year_brief(locale=locale, include_participation=include_participation)
     _, year, previous = dashboard_year_scope()
-    return generate_year_brief(locale=locale, year=year, previous_year=previous, organization_key=selected_organization_key(), include_participation=include_participation)
+    return generate_year_brief(locale=locale, year=year, previous_year=previous,
+        organization_key=selected_organization_key(), include_participation=include_participation)
 
 
 def health_profile_context():
@@ -151,9 +160,196 @@ def health_profile_context():
     if indicator not in PROFILE_INDICATORS:
         abort(400, description="Choose a supported health indicator.")
     _, year, _ = dashboard_year_scope()
-    return build_health_profile(year=year, indicator=indicator, locale=get_current_locale(),
+    profile = build_health_profile(year=year, indicator=indicator, locale=get_current_locale(),
         organization_key=selected_organization_key(),
         minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
+    profile["archetypes"] = build_health_profile_archetypes(
+        year=year, indicator=indicator, locale=get_current_locale(),
+        organization_key=selected_organization_key(),
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
+    return profile
+
+
+def build_health_profile_archetypes(*, year, indicator, locale="en", organization_key=None, minimum_cell_size=5):
+    """Build a parameter-specific archetype percentage chart for the profile card."""
+    from analytics.health_profile import STATUS_PROFILE_INDICATORS
+    from analytics.trajectory_archetypes import classify_archetype
+    from sqlalchemy.orm import aliased
+
+    thai = locale == "th"
+    if indicator not in STATUS_PROFILE_INDICATORS:
+        return {"available": False, "message": "", "sankey": {"available": False}}
+    participants = load_snapshot_population(year, organization_key=organization_key)
+    year_order = [report_year for report_year in load_available_years(organization_key=organization_key)
+                  if year - 4 <= report_year <= year]
+    groups = defaultdict(list)
+    person_year_statuses = defaultdict(dict)
+    person_year_values = defaultdict(dict)
+    from_date = aliased(DimDate)
+    to_date = aliased(DimDate)
+    query = db.session.query(FactHealthTrajectory, from_date.checkup_year, to_date.checkup_year).join(
+        from_date, FactHealthTrajectory.from_date_key == from_date.date_key
+    ).join(to_date, FactHealthTrajectory.to_date_key == to_date.date_key).join(
+        DimMeasure, FactHealthTrajectory.measure_key == DimMeasure.measure_key
+    ).filter(
+        DimMeasure.measure_code == indicator,
+        trajectory_scope(organization_key),
+    ).order_by(to_date.checkup_date, FactHealthTrajectory.trajectory_key)
+    for row, from_year, to_year in query:
+        if row.person_key not in participants or to_year > year:
+            continue
+        groups[row.person_key].append(row)
+        yearly = person_year_statuses[row.person_key]
+        yearly.setdefault(from_year, row.previous_status)
+        yearly[to_year] = row.current_status
+        values = person_year_values[row.person_key]
+        values.setdefault(from_year, row.previous_value)
+        values[to_year] = row.current_value
+    category_names = ["Stable Healthy", "Emerging Risk", "Progressive Deterioration",
+                      "Chronic High Risk", "Recovering", "Fluctuating", "Insufficient Data"]
+    archetypes_by_person = {person_key: classify_archetype(person_rows)[0]
+                            for person_key, person_rows in groups.items()}
+    counts = Counter(archetypes_by_person.values())
+    pie_suppressed = any(0 < counts[name] < minimum_cell_size for name in category_names)
+    labels = {
+        "Stable Healthy": "คงสุขภาพดี" if thai else "Stable Healthy",
+        "Emerging Risk": "เริ่มมีความเสี่ยง" if thai else "Emerging Risk",
+        "Progressive Deterioration": "แย่ลงต่อเนื่อง" if thai else "Progressive Deterioration",
+        "Chronic High Risk": "เสี่ยงสูงเรื้อรัง" if thai else "Chronic High Risk",
+        "Recovering": "ฟื้นตัว" if thai else "Recovering",
+        "Fluctuating": "ผันผวน" if thai else "Fluctuating",
+        "Insufficient Data": "ข้อมูลไม่เพียงพอ" if thai else "Insufficient Data",
+    }
+    colors = {"Stable Healthy": "#0f766e", "Emerging Risk": "#b7791f",
+              "Progressive Deterioration": "#c2414b", "Chronic High Risk": "#922743",
+              "Recovering": "#4d78d0", "Fluctuating": "#8558d1", "Insufficient Data": "#94a3b8"}
+    total = sum(counts.values())
+    rows = [dict(archetype=name, label=labels[name], count=counts[name], share=counts[name] / total,
+                 color=colors[name],
+                 cohort="บุคลากร" if thai else "Participants")
+            for name in category_names if counts[name]]
+    status_order = ["abnormal", "borderline", "normal", "unknown"]
+    status_labels = {
+        "normal": "ปกติ" if thai else "Normal",
+        "borderline": "เฝ้าระวัง" if thai else "Borderline",
+        "abnormal": "ผิดปกติ" if thai else "Abnormal",
+        "unknown": "ไม่ทราบ" if thai else "Unknown",
+    }
+    status_colors = {"normal": "#0f766e", "borderline": "#b7791f",
+                     "abnormal": "#c2414b", "unknown": "#94a3b8", "other": "#64748b"}
+    depth_by_year = {report_year: depth for depth, report_year in enumerate(year_order)}
+    transition_counts = Counter()
+    transitions_by_archetype = defaultdict(Counter)
+    for person_key, yearly in person_year_statuses.items():
+        archetype = archetypes_by_person.get(person_key)
+        if archetype is None:
+            continue
+        observed_years = sorted(yearly)
+        for from_year, to_year in zip(observed_years, observed_years[1:]):
+            if from_year not in depth_by_year or to_year not in depth_by_year:
+                continue
+            before, after = yearly[from_year], yearly[to_year]
+            if before in status_order and after in status_order:
+                key = (from_year, before, to_year, after)
+                transition_counts[key] += 1
+                transitions_by_archetype[archetype][key] += 1
+
+    def make_distribution(archetype=None):
+        yearly_values = defaultdict(list)
+        for person_key, person_archetype in archetypes_by_person.items():
+            if archetype is not None and person_archetype != archetype:
+                continue
+            for report_year, value in person_year_values[person_key].items():
+                if value is not None and isfinite(value):
+                    yearly_values[report_year].append(value)
+        def percentile(values, fraction):
+            position = (len(values) - 1) * fraction
+            lower, upper = int(position), min(int(position) + 1, len(values) - 1)
+            weight = position - lower
+            return values[lower] * (1 - weight) + values[upper] * weight
+        return {
+            "years": year_order,
+            "minimumCellSize": minimum_cell_size,
+            "suppressedYears": [report_year for report_year in year_order
+                                if 0 < len(yearly_values[report_year]) < minimum_cell_size],
+            "data": [([min(values), percentile(values, .25), percentile(values, .5),
+                       percentile(values, .75), max(values)]
+                      if len(values := sorted(yearly_values[report_year])) >= minimum_cell_size else None)
+                     for report_year in year_order],
+            "indicatorLabel": localized_metric_label(indicator, locale=locale),
+        }
+
+    def make_sankey(counter, archetype=None):
+        flows, privacy_limited = [], False
+        by_year_pair = defaultdict(list)
+        for (from_year, before, to_year, after), count in counter.items():
+            by_year_pair[(from_year, to_year)].append((before, after, count))
+        for (from_year, to_year), transitions in sorted(by_year_pair.items()):
+            for before, after, count in transitions:
+                if count >= minimum_cell_size:
+                    flows.append(dict(source=f"{from_year}::{before}", target=f"{to_year}::{after}",
+                                      source_label=status_labels[before], target_label=status_labels[after],
+                                      source_year=from_year, target_year=to_year,
+                                      source_status=before, target_status=after, value=count))
+                else:
+                    privacy_limited = True
+            small = [(before, after, count) for before, after, count in transitions
+                     if count < minimum_cell_size]
+            small_total = sum(count for _, _, count in small)
+            if len(small) >= 2 and small_total >= minimum_cell_size:
+                flows.append(dict(source=f"{from_year}::other", target=f"{to_year}::other",
+                                  source_label="อื่น ๆ" if thai else "Other",
+                                  target_label="อื่น ๆ" if thai else "Other",
+                                  source_year=from_year, target_year=to_year,
+                                  source_status="other", target_status="other", value=small_total))
+        node_statuses = {}
+        for flow in flows:
+            node_statuses[flow["source"]] = (flow["source_status"], flow["source_label"], flow["source_year"])
+            node_statuses[flow["target"]] = (flow["target_status"], flow["target_label"], flow["target_year"])
+        status_rank = {status: rank for rank, status in enumerate(status_order + ["other"])}
+        chart = {"available": bool(flows), "years": year_order,
+                 "nodes": [dict(name=name, depth=depth_by_year.get(node_year, 0),
+                                sortOrder=status_rank.get(status, len(status_rank)), label=label,
+                                itemStyle={"color": status_colors[status]})
+                           for name, (status, label, node_year) in sorted(
+                               node_statuses.items(),
+                               key=lambda item: (item[1][2], status_rank.get(item[1][0], len(status_rank))))],
+                 "links": [dict(source=flow["source"], target=flow["target"], value=flow["value"],
+                                sourceLabel=f"{flow['source_year']} · {flow['source_label']}",
+                                targetLabel=f"{flow['target_year']} · {flow['target_label']}")
+                           for flow in flows]}
+        chart["distribution"] = make_distribution(archetype)
+        if privacy_limited:
+            chart["message"] = ("การเปลี่ยนแปลงกลุ่มเล็กถูกรวมเป็น ‘อื่น ๆ’ หรือซ่อนไว้เพื่อความเป็นส่วนตัว" if thai
+                                else "Some small transitions are grouped as ‘Other’ or omitted for privacy.")
+        return chart
+
+    sankey = make_sankey(transition_counts)
+    sankey["by_archetype"] = {name: make_sankey(counter, archetype=name)
+                              for name, counter in transitions_by_archetype.items()}
+    if not groups:
+        return {"available": False, "message": "", "sankey": sankey}
+    if pie_suppressed:
+        return {"available": False, "message": (
+            "ซ่อนกราฟเนื่องจากบางกลุ่มมีจำนวนน้อยเกินไป" if thai
+            else "The chart is hidden because one or more groups are too small to display."), "sankey": sankey}
+    return {"available": True, "total": total, "rows": rows, "spec": {
+        "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+        "data": {"values": rows}, "width": "container", "height": 90,
+        "mark": {"type": "bar", "cornerRadius": 5, "stroke": "#fff", "strokeWidth": 2},
+        "encoding": {
+            "x": {"field": "count", "type": "quantitative", "stack": "normalize",
+                  "axis": {"format": ".0%", "title": "สัดส่วน" if thai else "Share"}},
+            "y": {"field": "cohort", "type": "nominal", "axis": None, "title": None},
+            "color": {"field": "label", "type": "nominal",
+                      "legend": {"title": "เส้นทางสุขภาพ" if thai else "Health journey", "orient": "bottom", "columns": 2, "labelLimit": 220},
+                      "scale": {"domain": [labels[name] for name in category_names], "range": [colors[name] for name in category_names]}},
+            "tooltip": [{"field": "label", "title": "รูปแบบสุขภาพ" if thai else "Health archetype"},
+                        {"field": "count", "type": "quantitative", "title": "คน" if thai else "Participants"},
+                        {"field": "share", "type": "quantitative", "format": ".1%", "title": "%"}],
+        },
+        "config": {"view": {"stroke": None}, "font": "sans-serif", "background": "transparent"},
+    }, "sankey": sankey}
 
 
 @main_bp.route("/dashboard/health-profile")
@@ -226,6 +422,10 @@ def build_ncd_screening_results(year, previous, organization_key):
             indicators=indicators, waist_is_baseline=selected >= 2026,
             overlap_total=overlap_total,
             overlap_counts=None if overlap_suppressed else [overlap[region] for region in range(8)],
+            risk_count_counts=None if overlap_suppressed else [
+                sum(overlap[region] for region in range(1, 8) if region.bit_count() == risk_count)
+                for risk_count in (1, 2, 3)
+            ],
             overlap_set_totals=None if overlap_suppressed else [
                 sum(count for region, count in overlap.items() if region & bit) for bit in (1, 2, 4)
             ],
@@ -289,6 +489,7 @@ def dashboard_visual_insight():
             except (ValueError, TypeError):
                 pass
         selected = next((item for item in candidates if isinstance(cached, dict)
+            and item.get("ai_recommended", True)
             and cached.get("selection") in ("ai", "fallback") and item["candidate_id"] == cached.get("candidate_id")), None)
         if selected is not None:
             visual = dict(candidate=selected, selection=cached["selection"], model=cached.get("model"), provider=cached.get("provider"))
@@ -355,6 +556,25 @@ def home():
     return response
 
 
+@main_bp.route("/ai-service/status")
+def ai_service_status():
+    global _AI_STATUS_CACHE, _AI_STATUS_CACHE_AT
+    with _AI_STATUS_LOCK:
+        if _AI_STATUS_CACHE is None or time.monotonic() - _AI_STATUS_CACHE_AT >= 30:
+            _AI_STATUS_CACHE = check_ai_service_availability(
+                base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+                model=current_app.config.get("LOCAL_LLM_MODEL"),
+                api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+            )
+            _AI_STATUS_CACHE_AT = time.monotonic()
+        status = dict(_AI_STATUS_CACHE)
+    status["provider_label"] = "Typhoon AI" if status["provider"] == "typhoon" else "Local AI service"
+    status["ollama_model_label"] = status.get("ollama_model") or "Ollama model"
+    response = current_app.make_response(render_template("_ai_service_status.html", ai_status=status))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @main_bp.route("/organizations/<int:organization_key>")
 def organization_detail(organization_key):
     organization = db.session.get(DimOrganization, organization_key)
@@ -381,7 +601,7 @@ def organization_detail(organization_key):
 
 
 DASHBOARD_SECTION_TEMPLATES = {
-    "demographics": "dashboard/_demographics.html", "executive": "dashboard/_executive.html", "profile": "_health_profile_card.html",
+    "demographics": "dashboard/_demographics.html", "executive": "dashboard/_executive.html", "journeys": "dashboard/_health_journeys.html", "profile": "_health_profile_card.html",
     "ncd-screening": "dashboard/_ncd_screening.html",
     "ncd-overlap": "dashboard/_ncd_overlap.html",
     "archetypes": "dashboard/_archetypes.html", "participation": "dashboard/_participation.html",
@@ -398,23 +618,31 @@ def dashboard_shell_context(evidence_only=False):
     titles = dict(demographics="ข้อมูลบุคลากร" if locale == "th" else "Workforce demographics",
         executive=copy["brief"]["section_title"],
         profile="สุขภาพในภาพเดียว" if locale == "th" else "Health at a glance",
+        journeys="เส้นทางสุขภาพ" if locale == "th" else "Health Journeys",
         archetypes="รูปแบบการเปลี่ยนแปลง" if locale == "th" else "Patterns of Change", participation=build_participation_copy(locale=locale)["section_title"],
         indicators="ตัวชี้วัดสุขภาพ" if locale == "th" else "Health Indicators",
         trends="แนวโน้มระหว่างปี" if locale == "th" else "Trend Charts", movement="Health Movement Analysis",
         forecast="การคาดการณ์" if locale == "th" else "Forecast", quality=copy["data_quality"]["title"])
-    titles["ncd-screening"] = "ผลคัดกรองความเสี่ยงโรคไม่ติดต่อ" if locale == "th" else "Noncommunicable disease screening results"
+    titles["ncd-screening"] = "ผลคัดกรองความเสี่ยงโรคไม่ติดต่อเรื้อรัง (NCDs)" if locale == "th" else "Noncommunicable disease screening results"
     titles["ncd-overlap"] = "ผลคัดกรองที่พบร่วมกัน" if locale == "th" else "Overlapping screening findings"
-    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "profile", "ncd-screening", "executive", "ncd-overlap", "archetypes")
+    keys = ("participation", "indicators", "trends", "movement", "forecast", "quality") if evidence_only else ("demographics", "profile", "ncd-screening", "journeys", "executive", "ncd-overlap", "archetypes")
     def section_url(key):
         return url_for("main.dashboard_section", section_key=key, year=year, previous_year=previous,
             organization_id=organization_key, department=request.args.get("department"), lang=locale,
-            indicator=request.args.get("indicator") if key == "profile" else None,
+            indicator=request.args.get("indicator") if key in ("profile", "journeys") else None,
             regenerate_brief=request.args.get("regenerate_brief") if key == "executive" else None)
     return dict(available_years=years, selected_year=year, comparison_year=previous,
         participation_department=request.args.get("department"), dashboard_copy=copy, evidence_only=evidence_only,
         dashboard_sections=[dict(key=key, title=titles[key], url=section_url(key),
-            trigger="load" if key in ("demographics", "ncd-screening", "executive", "ncd-overlap", "profile") else "revealed once") for key in keys],
-        section_titles=titles, section_urls={key: section_url(key) for key in DASHBOARD_SECTION_TEMPLATES})
+            stream_url=url_for("main.dashboard_section", section_key="executive", year=year, previous_year=previous,
+                organization_id=organization_key, department=request.args.get("department"), lang=locale, stream=1,
+                regenerate_brief=request.args.get("regenerate_brief"))
+                if key == "executive" else None,
+            trigger="load" if key in ("demographics", "ncd-screening", "executive", "ncd-overlap", "profile", "journeys") else "revealed once") for key in keys],
+        section_titles=titles, section_urls={key: section_url(key) for key in DASHBOARD_SECTION_TEMPLATES},
+        section_stream_urls={"executive": url_for("main.dashboard_section", section_key="executive", year=year,
+            previous_year=previous, organization_id=organization_key, department=request.args.get("department"),
+            lang=locale, stream=1, regenerate_brief=request.args.get("regenerate_brief"))})
 
 
 @main_bp.route("/dashboard")
@@ -432,6 +660,170 @@ def dashboard_evidence():
     return render_template("dashboard.html", **context)
 
 
+@main_bp.route("/movement-analysis")
+def movement_analysis():
+    context = dashboard_shell_context(evidence_only=True)
+    context.update(build_dashboard_context(sections={"movement"}))
+    years = context["available_years"]
+    start_year = request.args.get("start_year", type=int) or context["comparison_year"]
+    end_year = request.args.get("end_year", type=int) or context["selected_year"]
+    if start_year not in years or end_year not in years or start_year == end_year:
+        start_year, end_year = context["comparison_year"], context["selected_year"]
+    elif start_year > end_year:
+        start_year, end_year = end_year, start_year
+    if start_year is None or end_year is None:
+        start_year = end_year = context["selected_year"]
+    measure_options = [(code, name) for code, name in db.session.query(DimMeasure.measure_code, DimMeasure.measure_name)
+        .filter(DimMeasure.measure_code.not_in(DASHBOARD_HIDDEN_MEASURES), DimMeasure.measure_code.in_(YOY_MEASURE_CODES))
+        .order_by(DimMeasure.measure_name).all()]
+    measure_codes = [code for code, _ in measure_options]
+    selected_measure = request.args.get("measure", type=str)
+    if selected_measure not in measure_codes:
+        selected_measure = "BMI" if "BMI" in measure_codes else (measure_codes[0] if measure_codes else None)
+    selected_measures = [selected_measure] if selected_measure else []
+    interval_years = [year for year in years if start_year <= year <= end_year]
+    movement_rows = build_movement_period_analysis(interval_years, selected_measures, selected_organization_key())
+    organization_archetype_clusters = build_organization_archetype_clusters(
+        selected_end_year=end_year, measure=selected_measure, organization_key=selected_organization_key(),
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5))
+    context.update(selected_start_year=start_year, selected_end_year=end_year, movement_years=interval_years,
+        movement_measure_options=measure_options, selected_movement_measures=selected_measures,
+        selected_movement_measure=selected_measure, organization_archetype_clusters=organization_archetype_clusters,
+        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+        measure_movement_summary=summarize_measure_movement(movement_rows),
+        has_trajectory_data=bool(movement_rows),
+        movement_summary=summarize_population_movement(movement_rows) if movement_rows else [],
+        movement_interpretations=interpret_movement_patterns(summarize_population_movement(movement_rows)) if movement_rows else [],
+        department_movement_summary=summarize_department_movement(movement_rows) if movement_rows else [],
+        priority_intervention_list=rank_priority_departments(summarize_department_movement(movement_rows)) if movement_rows else [])
+    context.update(section_key="movement", section_title=("วิเคราะห์การเปลี่ยนแปลง" if get_current_locale() == "th" else "Movement Analysis"),
+        section_template="dashboard/_movement.html", section_url=url_for("main.movement_analysis", lang=get_current_locale(),
+            year=context["selected_year"], previous_year=context["comparison_year"], organization_id=selected_organization_key()),
+        section_loaded=True)
+    response = current_app.make_response(render_template("dashboard/section_page.html", **context))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def build_movement_period_analysis(years: list[int], measures: list[str], organization_key: int | None):
+    from analytics.risk_rules import classify_status
+    from analytics.trajectory import classify_risk_direction, classify_trajectory_direction
+    if len(years) < 2 or not measures:
+        return []
+    maps = {year: load_year_measure_maps(year, organization_key=organization_key) for year in years}
+    names = dict(db.session.query(DimMeasure.measure_code, DimMeasure.measure_name).all())
+    departments = {person.person_key: (person.department or "Unassigned") for person in DimPerson.query.all()}
+    org_labels = visit_organization_labels(years[-1], organization_key) if organization_key is not None else {}
+    rows = []
+    for code in measures:
+        year_maps = [maps[year].get(code, {}) for year in years]
+        valid_people_by_year = [
+            {person for person, value in values.items() if value is not None and isfinite(value)}
+            for values in year_maps
+        ]
+        matched_people = set.intersection(*valid_people_by_year) if valid_people_by_year else set()
+        if not matched_people:
+            continue
+        for person in matched_people:
+            previous_value, current_value = year_maps[0][person], year_maps[-1][person]
+            previous_status = classify_status(code, previous_value)
+            current_status = classify_status(code, current_value)
+            percent = ((current_value - previous_value) / previous_value * 100) if previous_value else None
+            rows.append({"person_key": person, "measure_code": code, "measure_name": names.get(code, code),
+                "department": org_labels.get(person, departments.get(person, "Unassigned")), "status_transition": f"{previous_status}_to_{current_status}",
+                "trajectory_class": classify_trajectory_direction(code, percent),
+                "risk_direction": classify_risk_direction(previous_status, current_status)})
+    return rows
+
+
+def build_organization_archetype_clusters(*, selected_end_year: int, measure: str | None,
+        organization_key: int | None, minimum_cell_size: int) -> list[dict]:
+    from analytics.trajectory_archetypes import classify_archetype
+    category_map = {
+        "Stable Healthy": "Stable Normal", "Emerging Risk": "Newly Abnormal",
+        "Progressive Deterioration": "Newly Abnormal", "Chronic High Risk": "Persistent Abnormal",
+        "Recovery": "Recovering", "Fluctuating": "Fluctuating",
+    }
+    categories = ["Stable Normal", "Newly Abnormal", "Persistent Abnormal", "Recovering", "Fluctuating"]
+    if not measure:
+        return []
+    organization_rows = (db.session.query(FactPersonCheckupSnapshot.person_key,
+            FactPersonCheckupSnapshot.organization_key, DimOrganization.name)
+        .join(DimDate, FactPersonCheckupSnapshot.date_key == DimDate.date_key)
+        .join(DimOrganization, FactPersonCheckupSnapshot.organization_key == DimOrganization.organization_key)
+        .filter(DimDate.checkup_year == selected_end_year, snapshot_scope(organization_key))
+        .order_by(DimDate.checkup_date.desc(), FactPersonCheckupSnapshot.snapshot_key.desc()).all())
+    org_by_person, org_names = {}, {}
+    for person_key, org_key, org_name in organization_rows:
+        org_by_person.setdefault(person_key, org_key)
+        org_names[org_key] = org_name
+    rows = (FactHealthTrajectory.query
+        .join(DimDate, FactHealthTrajectory.to_date_key == DimDate.date_key)
+        .join(DimMeasure, FactHealthTrajectory.measure_key == DimMeasure.measure_key)
+        .filter(DimDate.checkup_year <= selected_end_year, DimMeasure.measure_code == measure,
+            trajectory_scope(organization_key))
+        .order_by(DimDate.checkup_date.asc(), FactHealthTrajectory.trajectory_key.asc()).all())
+    histories = defaultdict(list)
+    for row in rows:
+        histories[(row.person_key, row.measure_key)].append(row)
+    counts_by_org = defaultdict(Counter)
+    for (person_key, _), history in histories.items():
+        org_key = org_by_person.get(person_key)
+        if org_key is None:
+            continue
+        archetype = category_map.get(classify_archetype(history)[0])
+        if archetype:
+            counts_by_org[org_key][archetype] += 1
+    clusters = {"high": [], "middle": [], "low": []}
+    for org_key, counts in counts_by_org.items():
+        total = sum(counts.values())
+        if total < minimum_cell_size:
+            continue
+        stable_recovering_share = 100 * (counts["Stable Normal"] + counts["Recovering"]) / total
+        risk_group = "high" if stable_recovering_share >= 70 else "middle" if stable_recovering_share >= 60 else "low"
+        clusters[risk_group].append({"name": org_names[org_key], "organization_key": org_key, "total": total,
+            "counts": {name: counts[name] for name in categories},
+            "shares": {name: counts[name] * 100 / total for name in categories},
+            "stable_recovering_share": stable_recovering_share})
+    results = []
+    directions = [(cos(step * 3.141592653589793 / 12), sin(step * 3.141592653589793 / 12)) for step in range(24)]
+    for cluster_index, (risk_group, members) in enumerate(clusters.items(), start=1):
+        if not members:
+            continue
+        circles = []
+        for org_index, organization in enumerate(sorted(members, key=lambda row: (-row["stable_recovering_share"], row["name"].casefold())), start=1):
+            radius = 4 * sqrt(organization["total"])
+            candidates = [(x + dx * (other_radius + radius + 4), y + dy * (other_radius + radius + 4))
+                for _, _, x, y, other_radius in circles for dx, dy in directions] or [(0, 0)]
+            x, y = min(((x, y) for x, y in candidates if all(
+                hypot(x - px, y - py) >= other_radius + radius + 3 for _, _, px, py, other_radius in circles)),
+                key=lambda point: hypot(*point))
+            circles.append((org_index, organization, x, y, radius))
+        center_x = (min(x - radius for _, _, x, _, radius in circles) + max(x + radius for _, _, x, _, radius in circles)) / 2
+        center_y = (min(y - radius for _, _, _, y, radius in circles) + max(y + radius for _, _, _, y, radius in circles)) / 2
+        diameter = 2 * (max(hypot(x - center_x, y - center_y) + radius for _, _, x, y, radius in circles) + 5)
+        pooled_counts = {category: sum(org["counts"][category] for org in members) for category in categories}
+        pooled_total = sum(pooled_counts.values())
+        risk_share = 100 * (pooled_counts["Newly Abnormal"] + pooled_counts["Persistent Abnormal"] + pooled_counts["Fluctuating"]) / pooled_total
+        risk_color = {"high": (37, 121, 85), "middle": (174, 132, 34), "low": (182, 83, 83)}[risk_group]
+        tint = min(0.42, 0.12 + risk_share / 100 * 0.3)
+        background_rgb = tuple(round(255 * (1 - tint) + channel * tint) for channel in risk_color)
+        background_color = "#" + "".join(f"{channel:02x}" for channel in background_rgb)
+        packed_members = []
+        for org_index, organization, x, y, radius in circles:
+            organization.update(x=round(50 + (x - center_x) * 50 / (diameter / 2 - 5), 4),
+                y=round(50 + (y - center_y) * 50 / (diameter / 2 - 5), 4),
+                size=round(radius * 100 / (diameter / 2 - 5), 4),
+                anchor=f"archetype-org-{cluster_index}-{org_index}")
+            packed_members.append(organization)
+        results.append({"risk_group": risk_group, "cluster_id": f"archetype-cluster-{risk_group}",
+            "organizations": packed_members, "diameter": diameter,
+            "total": pooled_total, "counts": pooled_counts,
+            "risk_share": risk_share, "background_color": background_color,
+            "shares": {category: pooled_counts[category] * 100 / pooled_total for category in categories}})
+    return results
+
+
 def build_workforce_demographics(year, organization_key, locale, minimum):
     rows = (db.session.query(FactPersonCheckupSnapshot.person_key, FactPersonCheckupSnapshot.age,
             DimPerson.gender)
@@ -443,10 +835,10 @@ def build_workforce_demographics(year, organization_key, locale, minimum):
     for person_key, age, gender in rows:
         people.setdefault(person_key, (age, gender))
     ages = [age for age, _ in people.values() if age is not None and age > 0]
-    bands = (("< 30", "อายุต่ำกว่า 30 ปี", lambda age: age < 30),
-        ("30–39", "30–39 ปี", lambda age: 30 <= age < 40),
-        ("40–49", "40–49 ปี", lambda age: 40 <= age < 50),
-        ("50+", "50 ปีขึ้นไป", lambda age: age >= 50))
+    bands = (("<35", "ต่ำกว่า 35 ปี", lambda age: age < 35),
+        ("35–44", "35–44 ปี", lambda age: 35 <= age < 45),
+        ("45–54", "45–54 ปี", lambda age: 45 <= age < 55),
+        ("55+", "55 ปีขึ้นไป", lambda age: age >= 55))
     age_rows = []
     for english, thai, matches in bands:
         count = sum(1 for age in ages if matches(age))
@@ -519,21 +911,94 @@ def dashboard_section(section_key):
     year, previous = context["selected_year"], context["comparison_year"]
     organization_key, locale = selected_organization_key(), get_current_locale()
     if section_key == "executive":
+        if request.args.get("stream") == "1" and request.method == "GET":
+            def executive_events():
+                def send(event_name, payload):
+                    return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+                yield send("status", {"message": "กำลังเตรียมข้อมูลและสร้างสรุปผู้บริหาร…" if locale == "th" else "Preparing the executive summary…"})
+                try:
+                    brief = generate_yoy_brief(locale=locale, include_participation=False)
+                    messages = queue.Queue()
+                    app_object = current_app._get_current_object()
+                    generation_args = dict(
+                        yoy_brief=brief,
+                        organization_id=executive_organization_id(),
+                        organization_key=organization_key,
+                        minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
+                        base_url=current_app.config.get("LOCAL_LLM_BASE_URL"),
+                        model=current_app.config.get("LOCAL_LLM_MODEL"),
+                        api_key=current_app.config.get("LOCAL_LLM_API_KEY"),
+                        locale=locale,
+                        force_regenerate=request.args.get("regenerate_brief") == "1",
+                    )
+
+                    def generate_in_background():
+                        try:
+                            with app_object.app_context():
+                                result = load_or_create_executive_brief(
+                                    **generation_args,
+                                    on_token=lambda token: messages.put(("token", token)),
+                                    on_preview=lambda summary: messages.put(("preview", summary)),
+                                )
+                            messages.put(("complete", result))
+                        except Exception as exc:
+                            app_object.logger.exception("Executive summary streaming failed")
+                            messages.put(("error", str(exc)))
+                        finally:
+                            with app_object.app_context():
+                                db.session.remove()
+
+                    threading.Thread(target=generate_in_background, daemon=True).start()
+                    while True:
+                        try:
+                            event_name, payload = messages.get(timeout=15)
+                        except queue.Empty:
+                            yield ": keep-alive\n\n"
+                            continue
+                        if event_name == "token":
+                            yield send("progress", {"received": len(payload)})
+                        elif event_name == "preview":
+                            yield send("preview", payload)
+                        elif event_name == "complete":
+                            context.update(yoy_brief=brief, persisted_executive_brief=payload)
+                            context.update(section_key="executive", section_title=context["section_titles"]["executive"],
+                                section_template=DASHBOARD_SECTION_TEMPLATES["executive"],
+                                section_url=context["section_urls"]["executive"],
+                                section_stream_url=context["section_stream_urls"]["executive"], section_loaded=True)
+                            html = render_template("dashboard/_section.html", **context)
+                            yield send("complete", html)
+                            break
+                        else:
+                            yield send("error", payload or "Executive summary generation failed.")
+                            break
+                except Exception as exc:
+                    current_app.logger.exception("Executive summary stream setup failed")
+                    yield send("error", str(exc))
+
+            response = Response(stream_with_context(executive_events()), mimetype="text/event-stream")
+            response.headers["Cache-Control"] = "no-cache, no-transform"
+            response.headers["X-Accel-Buffering"] = "no"
+            return response
         brief = generate_yoy_brief(locale=locale, include_participation=False)
-        context["workforce_representation"] = load_workforce_representation(year, previous, organization_key)
-        context.update(yoy_brief=brief, persisted_executive_brief=load_or_create_executive_brief(
+        persisted_brief = load_or_create_executive_brief(
             yoy_brief=brief, organization_id=executive_organization_id(),
             organization_key=organization_key, minimum_cell_size=current_app.config.get("MIN_CELL_SIZE", 5),
             base_url=current_app.config.get("LOCAL_LLM_BASE_URL"), model=current_app.config.get("LOCAL_LLM_MODEL"),
             api_key=current_app.config.get("LOCAL_LLM_API_KEY"), locale=locale,
-            force_regenerate=request.method == "POST" or request.args.get("regenerate_brief") == "1"))
+            force_regenerate=request.method == "POST" or request.args.get("regenerate_brief") == "1")
+        context.update(yoy_brief=brief, persisted_executive_brief=persisted_brief)
     elif section_key == "demographics":
         minimum = current_app.config.get("MIN_CELL_SIZE", 5)
+        context["yoy_brief"] = generate_yoy_brief(locale=locale, include_participation=False)
+        context["workforce_representation"] = load_workforce_representation(year, previous, organization_key)
         context["demographics_by_year"] = [
             build_workforce_demographics(report_year, organization_key, locale, minimum)
             for report_year in (previous, year) if report_year is not None
         ]
     elif section_key == "profile":
+        context["health_profile"] = health_profile_context()
+    elif section_key == "journeys":
         context["health_profile"] = health_profile_context()
     elif section_key in ("ncd-screening", "ncd-overlap"):
         results = build_ncd_screening_results(year, previous, organization_key)
@@ -544,7 +1009,18 @@ def dashboard_section(section_key):
             if scale is not None and scale != common_scale:
                 circles, positions, _ = layout_ncd_venn(row["overlap_set_totals"], common_scale)
             row.update(venn_circles=circles, venn_positions=positions)
+        risk_chart_available = len(results) == 2 and all(
+            row["risk_count_counts"] is not None and row["overlap_total"] > 0 for row in results
+        )
+        risk_count_chart = {
+            "available": risk_chart_available,
+            "series": ([{"name": str(row["year"]),
+                "data": [count * 100 / row["overlap_total"] for count in row["risk_count_counts"]]}
+                for row in results]
+                if risk_chart_available else []),
+        }
         context.update(results=results,
+            risk_count_chart=risk_count_chart,
             bmi_screening_threshold=BMI_OVERWEIGHT_MIN, bmi_obesity_threshold=BMI_OBESITY_MIN)
     elif section_key == "archetypes":
         from analytics.yoy_brief import load_snapshot_population
@@ -2569,16 +3045,20 @@ def build_archetype_qa_summary(year=None, participant_ids=None, organization_key
         if not groups:
             return {"available": False, "message": f"No longitudinal observations are available through {year}."}
         distribution, progressive, chronic = Counter(), Counter(), Counter()
+        measure_archetypes = defaultdict(Counter)
         names = dict(db.session.query(DimMeasure.measure_key, DimMeasure.measure_name).all())
+        codes = dict(db.session.query(DimMeasure.measure_key, DimMeasure.measure_code).all())
         for (_, measure_key), rows in groups.items():
             name = classify_archetype(rows)[0]
             distribution[name] += 1
+            measure_archetypes[codes[measure_key]][name] += 1
             if name == "Progressive Deterioration":
                 progressive[names[measure_key]] += 1
             if name == "Chronic High Risk":
                 chronic[names[measure_key]] += 1
         return dict(available=True,
             distribution=[dict(archetype=name, count=count) for name, count in distribution.most_common()],
+            measure_archetypes={code: dict(counts) for code, counts in measure_archetypes.items()},
             progressive_deterioration_measures=[dict(measure=name, count=count) for name, count in progressive.most_common(5)],
             chronic_high_risk_measures=[dict(measure=name, count=count) for name, count in chronic.most_common(5)])
     archetypes = FactHealthArchetype.query.join(

@@ -35,6 +35,11 @@ def classify_brief_diagnostic(
         )
 
     lowered = error_message.lower()
+    if "typhoon api" in lowered and "timed out" in lowered:
+        return (
+            "typhoon_timeout",
+            "Typhoon AI timed out, so the Ollama fallback or a deterministic summary was used.",
+        )
     if "timed out" in lowered:
         return (
             "llm_timeout",

@@ -85,10 +85,56 @@
       </div>
     </div>
 
-    <div class="column is-7-desktop">
+    <div class="column is-12">
       <div class="box section-card">
-        <h3 class="title is-4 mb-1">Measure-Specific Movement</h3>
-        <p class="table-caption mb-4">Transitions summarized by measure to show where deterioration and recovery concentrate.</p>
+        <h3 class="title is-4 mb-1">Health Archetype Movement</h3>
+        <p class="table-caption mb-4">{{ 'สัดส่วนรูปแบบสุขภาพของบุคลากรในตัวชี้วัดที่เลือก แสดงตามปี' if current_locale == 'th' else 'Share of health archetypes across the selected measures, by year.' }}</p>
+        <form class="movement-analysis-controls box" method="get" action="{{ url_for('main.movement_analysis') }}">
+          <input type="hidden" name="lang" value="{{ current_locale }}">
+          {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+          <div class="field is-grouped is-grouped-multiline">
+            <div class="control"><label class="label" for="movement-start-year">{{ 'ตั้งแต่ปี' if current_locale == 'th' else 'From year' }}</label><div class="select"><select id="movement-start-year" name="start_year">{% for year in available_years %}<option value="{{ year }}" {% if year == selected_start_year %}selected{% endif %}>{{ year }}</option>{% endfor %}</select></div></div>
+            <div class="control"><label class="label" for="movement-end-year">{{ 'ถึงปี' if current_locale == 'th' else 'Through year' }}</label><div class="select"><select id="movement-end-year" name="end_year">{% for year in available_years %}<option value="{{ year }}" {% if year == selected_end_year %}selected{% endif %}>{{ year }}</option>{% endfor %}</select></div></div>
+          </div>
+          <div class="field"><label class="label" for="movement-measure">{{ 'ตัวชี้วัด' if current_locale == 'th' else 'Measure' }}</label><div class="select"><select id="movement-measure" name="measure">{% for code, name in movement_measure_options %}<option value="{{ code }}" {% if code == selected_movement_measure %}selected{% endif %}>{{ metric_label(code) if current_locale == 'th' else name }}</option>{% endfor %}</select></div></div>
+          <button class="button is-small is-link is-light mt-3" type="submit">{{ 'อัปเดตกราฟ' if current_locale == 'th' else 'Update chart' }}</button>
+        </form>
+        {% set archetype_names = {'Stable Normal': ('คงปกติ' if current_locale == 'th' else 'Stable Normal'), 'Newly Abnormal': ('เริ่มผิดปกติ' if current_locale == 'th' else 'Newly Abnormal'), 'Persistent Abnormal': ('ผิดปกติต่อเนื่อง' if current_locale == 'th' else 'Persistent Abnormal'), 'Recovering': ('ฟื้นตัว' if current_locale == 'th' else 'Recovering'), 'Fluctuating': ('ผันผวน' if current_locale == 'th' else 'Fluctuating')} %}
+        {% set archetype_cluster_names = {'high': ('คงปกติ + ฟื้นตัว ≥70%' if current_locale == 'th' else 'Stable Normal + Recovering ≥70%'), 'middle': ('คงปกติ + ฟื้นตัว 60–<70%' if current_locale == 'th' else 'Stable Normal + Recovering 60–<70%'), 'low': ('คงปกติ + ฟื้นตัว <60%' if current_locale == 'th' else 'Stable Normal + Recovering <60%')} %}
+        {% set archetype_colors = {'Stable Normal': '#259a7a', 'Newly Abnormal': '#df8c43', 'Persistent Abnormal': '#ee6b66', 'Recovering': '#4d78d0', 'Fluctuating': '#8558d1'} %}
+        {% set archetype_risk_colors = {'high': '#478a5e', 'middle': '#ae8422', 'low': '#b65353'} %}
+        <section class="organization-archetype-clustering mt-5" aria-labelledby="organization-archetypes-title">
+          <h4 id="organization-archetypes-title" class="title is-5">{{ 'กลุ่มหน่วยงานตามรูปแบบสุขภาพ' if current_locale == 'th' else 'Organizations Clustered by Health Archetype' }}</h4>
+          <p class="table-caption">{{ 'จัดกลุ่มตามรูปแบบที่พบมากที่สุดของบุคลากรในแต่ละหน่วยงาน สำหรับตัวชี้วัดและปีสิ้นสุดที่เลือก แสดงสัดส่วนทั้งห้ารูปแบบเพื่อเปรียบเทียบ' if current_locale == 'th' else 'Organizations are grouped by their most common staff archetype for the selected measure through the selected end year. The full five-pattern mix is shown for comparison.' }}</p>
+          {% if organization_archetype_clusters %}
+            {% set archetype_categories = ['Stable Normal', 'Newly Abnormal', 'Persistent Abnormal', 'Recovering', 'Fluctuating'] %}
+            {% set largest_cluster_diameter = organization_archetype_clusters|map(attribute='diameter')|max %}
+            <div class="explore-cluster-comparison mb-4">
+              <h5 class="title is-6">{{ 'เปรียบเทียบรูปแบบของแต่ละกลุ่ม' if current_locale == 'th' else 'Compare archetype clusters' }}</h5>
+              <ul class="explore-comparison-key">{% for category in archetype_categories %}<li><span class="explore-cluster-tooltip-swatch" style="background-color: {{ archetype_colors[category] }}"></span>{{ archetype_names[category] }}</li>{% endfor %}</ul>
+              <div class="table-container"><table class="table is-fullwidth explore-cluster-comparison-table"><thead><tr><th>{{ 'กลุ่ม' if current_locale == 'th' else 'Cluster' }}</th><th>{{ 'สัดส่วนรูปแบบ' if current_locale == 'th' else 'Archetype mix' }}</th><th>{{ 'หน่วยงาน' if current_locale == 'th' else 'Organizations' }}</th></tr></thead><tbody>
+                {% for cluster in organization_archetype_clusters %}<tr><th scope="row"><a href="#{{ cluster.cluster_id }}">{{ archetype_cluster_names[cluster.risk_group] }}</a></th><td><div class="explore-outcome-stack" role="img" aria-label="{% for category in archetype_categories %}{{ archetype_names[category] }} {{ '%.1f'|format(cluster.shares[category]) }}%{% if not loop.last %}; {% endif %}{% endfor %}">{% for category in archetype_categories %}{% if cluster.counts[category] %}<span style="--outcome-count: {{ cluster.counts[category] }}; background-color: {{ archetype_colors[category] }}" title="{{ archetype_names[category] }} · {{ '%.1f'|format(cluster.shares[category]) }}%"></span>{% endif %}{% endfor %}</div></td><td>{{ cluster.organizations|length }}</td></tr>{% endfor %}
+              </tbody></table></div>
+            </div>
+            <p class="table-caption">{{ 'สีพื้นของกลุ่มแสดงสัดส่วนความเสี่ยงรวม ส่วนวงแหวนของแต่ละหน่วยงานแสดงสัดส่วนรูปแบบสุขภาพทั้งห้า' if current_locale == 'th' else 'Cluster background tint reflects its pooled risk share; each organization’s donut shows its five-archetype mix.' }}</p>
+            <div class="explore-pattern-groups">
+            {% for cluster in organization_archetype_clusters %}
+            {% set circle_id = 'archetype-circle-' ~ loop.index %}
+            <figure id="{{ cluster.cluster_id }}" class="explore-pattern-group archetype-pattern-group archetype-pattern-group--{{ cluster.risk_group }}" style="--cluster-width: min({{ '%.2f'|format(cluster.diameter) }}px, {{ '%.4f'|format(100 * cluster.diameter / largest_cluster_diameter) }}cqw)">
+              <figcaption class="explore-cluster-label"><span class="explore-cluster-rank">{{ loop.index }}</span><span class="explore-cluster-label-copy"><strong>{{ archetype_cluster_names[cluster.risk_group] }}</strong><span>{{ cluster.organizations|length }} {{ 'หน่วยงาน' if current_locale == 'th' else 'organizations' }} · {{ cluster.total }} {{ 'คน' if current_locale == 'th' else 'staff' }}</span></span></figcaption>
+              <ul id="{{ circle_id }}" class="explore-cluster archetype-cluster-circle" tabindex="0" aria-label="{{ archetype_cluster_names[cluster.risk_group] }} · {{ '%.1f'|format(cluster.risk_share) }}% risk" style="--cluster-risk-color: {{ archetype_risk_colors[cluster.risk_group] }}; --cluster-risk-tint: {{ '%.1f'|format(cluster.risk_share / 3) }}%; background-color: {{ cluster.background_color }}; border-color: {{ archetype_risk_colors[cluster.risk_group] }}">
+                {% for organization in cluster.organizations %}
+                  <li class="explore-cluster-member archetype-donut-member" style="left: {{ organization.x }}%; top: {{ organization.y }}%; --member-size: {{ organization.size }}%"><a class="archetype-donut-link" href="#{{ circle_id }}" aria-label="{{ organization.name }} · n={{ organization.total }}" aria-describedby="{{ organization.anchor }}" style="background: transparent !important; border: 0; padding: 0"><svg viewBox="0 0 100 100" role="img" aria-label="{% for category in archetype_categories %}{{ archetype_names[category] }} {{ '%.1f'|format(organization.shares[category]) }}%{% if not loop.last %}; {% endif %}{% endfor %}"><circle cx="50" cy="50" r="41" fill="none" stroke="#e5e9eb" stroke-width="16" />{% set donut = namespace(offset=0) %}{% for category in archetype_categories %}{% set share = organization.shares[category] %}<circle cx="50" cy="50" r="41" fill="none" stroke="{{ archetype_colors[category] }}" stroke-width="16" stroke-dasharray="{{ 257.61 * share / 100 }} {{ 257.61 * (1 - share / 100) }}" stroke-dashoffset="{{ -257.61 * donut.offset / 100 }}" transform="rotate(-90 50 50)" />{% set donut.offset = donut.offset + share %}{% endfor %}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#d6dde0" stroke-width="1" /><text x="50" y="54" text-anchor="middle" dominant-baseline="middle" fill="#26343a" font-size="17" font-weight="700">{{ organization.total }}</text></svg></a><div id="{{ organization.anchor }}" class="explore-cluster-tooltip" role="tooltip"><strong>{{ organization.name }}</strong><span>n={{ organization.total }}</span><ul class="explore-cluster-tooltip-outcomes">{% for category in archetype_categories %}<li><span class="explore-cluster-tooltip-swatch" style="background-color: {{ archetype_colors[category] }}"></span><span>{{ archetype_names[category] }}</span><span>{{ organization.counts[category] }} · {{ '%.1f'|format(organization.shares[category]) }}%</span></li>{% endfor %}</ul></div></li>
+                {% endfor %}
+              </ul>
+            </figure>
+            {% endfor %}
+            </div>
+            <p class="table-caption mt-3">{{ ('ซ่อนเฉพาะหน่วยงานที่มีบุคลากรจำแนกรูปแบบได้ต่ำกว่า %s คน' if current_locale == 'th' else 'Only organizations with fewer than %s classifiable staff are suppressed.') | format(minimum_cell_size) }}</p>
+          {% else %}
+            <p class="notification is-light">{{ ('ไม่มีหน่วยงานที่มีบุคลากรจำแนกรูปแบบได้อย่างน้อย %s คน' if current_locale == 'th' else 'No organizations have at least %s classifiable staff.') | format(minimum_cell_size) }}</p>
+          {% endif %}
+        </section>
         <div class="table-container">
           <table id="measure-movement-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
             <thead>
@@ -118,33 +164,31 @@
       </div>
     </div>
 
-    <div class="column is-5-desktop">
-      <div class="box section-card">
-        <h3 class="title is-4 mb-1">Priority Intervention List</h3>
-        <p class="table-caption mb-4">Departments ranked by worsening movement, higher-risk transitions, and persistent abnormal trajectories.</p>
-        <div class="table-container">
-          <table id="priority-department-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
-            <thead>
-              <tr>
-                <th>Department</th>
-                <th class="has-text-right">Worsening %</th>
-                <th class="has-text-right">Higher-Risk %</th>
-                <th class="has-text-right">Persistent Abnormal %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for row in priority_intervention_list %}
-              <tr>
-                <td>{{ row.department }}</td>
-                <td class="has-text-right">{{ "%.1f"|format(row.worsening_pct) }}%</td>
-                <td class="has-text-right">{{ "%.1f"|format(row.higher_risk_pct) }}%</td>
-                <td class="has-text-right">{{ "%.1f"|format(row.remaining_abnormal_pct) }}%</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
+  </div>
+  <div class="box section-card mb-5">
+    <h3 class="title is-4 mb-1">Priority Intervention List</h3>
+    <p class="table-caption mb-4">Departments ranked by worsening movement, higher-risk transitions, and persistent abnormal trajectories.</p>
+    <div class="table-container">
+      <table id="priority-department-table" class="table is-fullwidth is-striped is-hoverable dashboard-table">
+        <thead>
+          <tr>
+            <th>Department</th>
+            <th class="has-text-right">Worsening %</th>
+            <th class="has-text-right">Higher-Risk %</th>
+            <th class="has-text-right">Persistent Abnormal %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in priority_intervention_list %}
+          <tr>
+            <td>{{ row.department }}</td>
+            <td class="has-text-right">{{ "%.1f"|format(row.worsening_pct) }}%</td>
+            <td class="has-text-right">{{ "%.1f"|format(row.higher_risk_pct) }}%</td>
+            <td class="has-text-right">{{ "%.1f"|format(row.remaining_abnormal_pct) }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
   {% else %}

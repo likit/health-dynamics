@@ -76,7 +76,9 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => initializeAll());
-  document.addEventListener("htmx:afterSwap", event => initializeAll(event.detail?.target || document));
+  // HTMX can replace the target node itself. Initialize against the live
+  // document so canvases in newly swapped outerHTML fragments are included.
+  document.addEventListener("htmx:afterSwap", () => initializeAll(document));
   document.addEventListener("htmx:beforeRequest", event => {
     const target = event.detail?.target;
     if (!target) return;

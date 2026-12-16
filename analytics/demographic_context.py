@@ -18,7 +18,7 @@ GENDER_LABELS = {"1": ("Male", "ชาย"), "2": ("Female", "หญิง")}
 HEALTH_MEASURES = ("BMI", "Gluc", "LDL", "TG", "HDL")
 
 
-def build_demographic_health_context(*, year, organization_key=None, locale="en", minimum_cell_size=5):
+def build_demographic_health_context(*, year, organization_key=None, locale="en", minimum_cell_size=5, measure_codes=None):
     """Return only aggregate subgroup differences with adequate denominators."""
     if year is None:
         return {"available": False, "findings": []}
@@ -48,8 +48,9 @@ def build_demographic_health_context(*, year, organization_key=None, locale="en"
     findings = []
     suppressed_groups = False
     eligible_comparisons = 0
+    measures = tuple(measure_codes) if measure_codes is not None else HEALTH_MEASURES
     for dimension, category_groups in groups.items():
-        for measure in HEALTH_MEASURES:
+        for measure in measures:
             values = measure_maps.get(measure, {})
             group_rates = []
             for label, members in category_groups.items():
@@ -99,9 +100,20 @@ def approved_demographic_claims(context, *, locale="en"):
                 f" {item['higher_group']} เทียบกับ {item['lower_percent']:.1f}% ในกลุ่ม {item['lower_group']} "
                 f"({item['higher_denominator']} และ {item['lower_denominator']} คนตามลำดับ)")
         else:
-            dimension = "gender" if item["dimension"] == "gender" else "age group"
-            text = (f"Abnormal {measure} results were {item['higher_percent']:.1f}% in the {item['higher_group']} {dimension} group "
-                f"and {item['lower_percent']:.1f}% in the {item['lower_group']} group "
+            if item["dimension"] == "gender":
+                higher_group = f"{item['higher_group']} employees"
+                lower_group = f"{item['lower_group']} employees"
+            else:
+                def age_group_phrase(label, *, subject=False):
+                    normalized = str(label).strip()
+                    if normalized.lower().startswith("under "):
+                        phrase = normalized.lower()
+                        return f"employees {phrase}" if subject else f"those {phrase}"
+                    return f"employees aged {normalized}" if subject else f"those aged {normalized}"
+                higher_group = age_group_phrase(item["higher_group"], subject=True)
+                lower_group = age_group_phrase(item["lower_group"])
+            text = (f"Abnormal {measure} results were {item['higher_percent']:.1f}% among {higher_group} "
+                f"and {item['lower_percent']:.1f}% among {lower_group} "
                 f"(n={item['higher_denominator']} and n={item['lower_denominator']}, respectively).")
         claims.append(text)
     if not claims:

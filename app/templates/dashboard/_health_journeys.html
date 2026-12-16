@@ -1,0 +1,73 @@
+<section id="health-journeys-card" data-insight-chart-card class="box section-card mb-5" aria-labelledby="health-journeys-title">
+  <div class="columns is-vcentered">
+    <div class="column">
+      <p class="is-size-7 has-text-grey mb-2">{{ selected_organization.name if selected_organization else ('ภาพรวมมหาวิทยาลัย · ทุกหน่วยงาน' if current_locale == 'th' else 'UNIVERSITY OVERVIEW · ALL ORGANIZATIONS') }} · {{ health_profile.year }}</p>
+      <h2 id="health-journeys-title" class="title is-3 mb-2">{{ 'เส้นทางสุขภาพ' if current_locale == 'th' else 'Health Journeys' }}</h2>
+      <p class="has-text-grey">{{ 'สัดส่วนของรูปแบบสุขภาพตามตัวชี้วัดที่เลือก จนถึงปีรายงาน' if current_locale == 'th' else 'Percentage of health patterns for the selected indicator through the reporting year.' }}</p>
+    </div>
+    <div class="column is-narrow">
+      <form method="get" action="{{ url_for('main.dashboard_section', section_key='journeys', organization_id=selected_organization_id) }}"
+            hx-get="{{ url_for('main.dashboard_section', section_key='journeys', organization_id=selected_organization_id) }}" hx-trigger="change, submit"
+            hx-target="#dashboard-journeys" hx-swap="outerHTML" hx-sync="this:replace">
+        <input type="hidden" name="year" value="{{ selected_year }}">
+        {% if comparison_year %}<input type="hidden" name="previous_year" value="{{ comparison_year }}">{% endif %}
+        <input type="hidden" name="lang" value="{{ current_locale }}">
+        {% if selected_organization_id %}<input type="hidden" name="organization_id" value="{{ selected_organization_id }}">{% endif %}
+        <label class="label" for="health-journeys-indicator">{{ 'ตัวชี้วัด' if current_locale == 'th' else 'Indicator' }}</label>
+        <div class="field has-addons">
+          <div class="control"><div class="select"><select id="health-journeys-indicator" name="indicator">
+            {% for item in health_profile.indicators %}<option value="{{ item.code }}" {% if item.code == health_profile.indicator %}selected{% endif %}>{{ item.label }}</option>{% endfor %}
+          </select></div></div>
+          <div class="control"><button class="button is-light" type="submit">{{ 'แสดง' if current_locale == 'th' else 'View' }}</button></div>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% if health_profile.indicator == 'TG_HDL_RATIO' %}
+  <p class="notification is-light">{{ 'เส้นทางสุขภาพยังไม่มีข้อมูลสำหรับอัตราส่วน TG/HDL-C' if current_locale == 'th' else 'Health journeys are not available for the TG/HDL-C ratio.' }}</p>
+  {% else %}
+  {% if health_profile.archetypes.available %}
+  <h3 class="title is-5 mb-1">{{ 'สัดส่วนเส้นทางสุขภาพ' if current_locale == 'th' else 'Health Journey Mix' }}</h3>
+  <p class="is-size-7 has-text-grey mb-3">{{ health_profile.indicator_label }} · {{ 'สัดส่วนของผู้เข้าร่วมที่มีรูปแบบที่จำแนกได้' if current_locale == 'th' else 'Share of participants with a classified longitudinal pattern.' }}</p>
+  <div class="health-journey-stack" role="group" aria-label="{{ 'แผนภูมิแท่งซ้อนแนวนอนแสดงสัดส่วนเส้นทางสุขภาพ' if current_locale == 'th' else 'Horizontal stacked bar of health journey percentages' }}">
+    {% for row in health_profile.archetypes.rows %}
+    <button type="button" class="health-journey-stack-segment" data-health-journey-segment
+            data-archetype="{{ row.archetype }}" data-label="{{ row.label }}" aria-pressed="false"
+            aria-label="{{ row.label }} · {{ '%.1f'|format(row.share * 100) }}% · n={{ row.count }}"
+            title="{{ row.label }} · {{ '%.1f'|format(row.share * 100) }}% · n={{ row.count }}"
+            style="width:{{ '%.4f'|format(row.share * 100) }}%;background-color:{{ row.color }}">
+      {% if row.share >= 0.08 %}{{ '%.0f'|format(row.share * 100) }}%{% endif %}
+    </button>
+    {% endfor %}
+  </div>
+  <ul class="health-journey-stack-legend mb-5" aria-label="{{ 'รายละเอียดเส้นทางสุขภาพ' if current_locale == 'th' else 'Health journey details' }}">
+    {% for row in health_profile.archetypes.rows %}
+    <li><button type="button" data-health-journey-segment data-archetype="{{ row.archetype }}" data-label="{{ row.label }}" aria-pressed="false">
+      <span class="health-journey-stack-swatch" style="background-color:{{ row.color }}"></span>
+      <span>{{ row.label }}</span><strong>{{ '%.1f'|format(row.share * 100) }}%</strong>
+    </button></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="notification is-light">{{ health_profile.archetypes.message or ('ยังไม่มีข้อมูลเส้นทางสุขภาพสำหรับตัวชี้วัดนี้' if current_locale == 'th' else 'No health journey data is available for this indicator.') }}</p>
+  {% endif %}
+  {% if health_profile.archetypes.sankey.available %}
+  <h3 data-health-journeys-heading class="title is-5 mt-4 mb-1">{{ 'การเปลี่ยนแปลงระหว่างผลตรวจ' if current_locale == 'th' else 'Movement Between Checkups' }}</h3>
+  <p class="is-size-7 has-text-grey mb-3">{{ 'แสดงทุกปีที่มีข้อมูลในชุดข้อมูล ความกว้างของเส้นแสดงจำนวนบุคลากรที่เปลี่ยนสถานะระหว่างปีที่มีผลตรวจต่อเนื่องกัน' if current_locale == 'th' else 'All years with data are shown. Flow width represents participants changing status between their consecutive observed years.' }}</p>
+  <p data-health-journeys-selection class="is-size-7 has-text-grey mb-2" aria-live="polite"></p>
+  <p class="health-journey-axis-title is-size-7 has-text-weight-semibold">{{ 'ปี' if current_locale == 'th' else 'Year' }}</p>
+  <div class="health-journey-year-axis" aria-label="{{ 'ปีจากซ้ายไปขวา' if current_locale == 'th' else 'Years from left to right' }}">
+    {% for report_year in health_profile.archetypes.sankey.years %}<span>{{ report_year }}</span>{% endfor %}
+  </div>
+  <div data-health-journeys-sankey style="width:100%;height:380px" role="img" aria-label="{{ 'แผนภูมิแสดงการไหลของสถานะสุขภาพระหว่างผลตรวจ' if current_locale == 'th' else 'Sankey chart of health status changes between checkups' }}"></div>
+  <p data-health-journeys-message class="notification is-light" hidden></p>
+  <h3 data-health-journeys-distribution-heading class="title is-5 mt-5 mb-1">{{ 'การกระจายค่ารายปี' if current_locale == 'th' else 'Annual Value Distribution' }}</h3>
+  <p data-health-journeys-distribution-caption class="is-size-7 has-text-grey mb-2">{{ 'เลือกกลุ่มเส้นทางสุขภาพเพื่อดูการกระจายค่าตัวชี้วัดในแต่ละปี' if current_locale == 'th' else 'Select a health journey group above to see the indicator distribution by year.' }}</p>
+  <div data-health-journeys-boxplot style="width:100%;height:280px" role="img" aria-label="{{ 'แผนภาพกล่องแสดงการกระจายค่าตัวชี้วัดในแต่ละปี' if current_locale == 'th' else 'Box plot of indicator values by year' }}" hidden></div>
+  <p data-health-journeys-boxplot-message class="notification is-light" hidden></p>
+  <script type="application/json" data-health-journeys-sankey-spec>{{ health_profile.archetypes.sankey | tojson }}</script>
+  {% elif health_profile.archetypes.sankey.message %}
+  <p class="notification is-light">{{ health_profile.archetypes.sankey.message }}</p>
+  {% endif %}
+  {% endif %}
+</section>

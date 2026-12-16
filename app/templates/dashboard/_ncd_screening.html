@@ -5,12 +5,12 @@
   ('bmi', 'bmi_obesity', 'BMI', 'ดัชนีมวลกาย (BMI)' if thai else 'Body mass index (BMI)', ('%g–<%g kg/m²' if thai else '%g–<%g kg/m²') | format(bmi_screening_threshold, bmi_obesity_threshold), ('≥ %g kg/m²' if thai else '≥%g kg/m²') | format(bmi_obesity_threshold))
 ] %}
 {% set detail_measures = [
-  ('prediabetes', 'น้ำตาลขณะอดอาหาร 100–125 mg/dL (ภาวะก่อนเบาหวาน)' if thai else 'Fasting glucose 100–125 mg/dL (prediabetes)'),
-  ('glucose', 'น้ำตาลขณะอดอาหาร ≥ 126 mg/dL' if thai else 'Fasting glucose ≥126 mg/dL'),
-  ('pressure_at_risk', 'กลุ่มเฝ้าระวัง · ความดันตัวบน 130–139 หรือตัวล่าง 80–89 mmHg' if thai else 'Borderline · systolic BP 130–139 or diastolic BP 80–89 mmHg'),
-  ('pressure', 'ความดันตัวบน ≥ 140 หรือตัวล่าง ≥ 90 mmHg' if thai else 'Systolic BP ≥140 or diastolic BP ≥90 mmHg'),
-  ('bmi', ('ดัชนีมวลกาย %g–<%g kg/m² (น้ำหนักเกิน)' if thai else 'BMI %g–<%g kg/m² (overweight)') | format(bmi_screening_threshold, bmi_obesity_threshold)),
-  ('bmi_obesity', ('ดัชนีมวลกาย ≥ %g kg/m² (โรคอ้วน)' if thai else 'BMI ≥%g kg/m² (obesity)') | format(bmi_obesity_threshold))
+  ('prediabetes', 'น้ำตาลขณะอดอาหาร · กลุ่มเฝ้าระวัง' if thai else 'Fasting glucose · at-risk group'),
+  ('glucose', 'น้ำตาลขณะอดอาหาร · ผลถึงเกณฑ์ผิดปกติ' if thai else 'Fasting glucose · abnormal range'),
+  ('pressure_at_risk', 'ความดันโลหิต · กลุ่มเฝ้าระวัง' if thai else 'Blood pressure · at-risk group'),
+  ('pressure', 'ความดันโลหิต · ผลถึงเกณฑ์ผิดปกติ' if thai else 'Blood pressure · abnormal range'),
+  ('bmi', 'ดัชนีมวลกาย · น้ำหนักเกิน' if thai else 'BMI · overweight range'),
+  ('bmi_obesity', 'ดัชนีมวลกาย · โรคอ้วน' if thai else 'BMI · obesity range')
 ] %}
 <section class="box section-card mb-5">
   <h2 class="title is-3 mb-3">{{ section_title }}</h2>
@@ -27,6 +27,7 @@
     {% for borderline_key, disease_key, metric, label, borderline_cutoff, disease_cutoff in measures %}
     <div class="ncd-percentage-group">
       <h3>{{ label }}</h3>
+      <p class="ncd-group-criteria">{{ 'เกณฑ์เฝ้าระวัง' if thai else 'At-risk threshold' }}: {{ borderline_cutoff }} · {{ 'เกณฑ์ผิดปกติ' if thai else 'Abnormal threshold' }}: {{ disease_cutoff }}</p>
       {% for result in results %}
       {% set borderline = result.indicators[borderline_key] %}
       {% set disease = result.indicators[disease_key] %}
@@ -39,10 +40,10 @@
         {% set disease_percent = 100 * disease.flagged / disease.valid %}
         {% set total_percent = borderline_percent + disease_percent %}
         <span class="ncd-percentage-track" role="img" aria-label="{{ label }}: {{ '%.1f' | format(borderline_percent) }}% {{ 'กลุ่มเฝ้าระวัง' if thai else 'borderline' }}, {{ '%.1f' | format(disease_percent) }}% {{ 'กลุ่มผิดปกติ' if thai else 'abnormal' }}">
-          <span class="ncd-segment is-borderline" style="width: {{ borderline_percent }}%" title="{{ borderline_cutoff }} · {{ '{:,}'.format(borderline.flagged) }} {{ 'คน' if thai else 'people' }}"></span><span class="ncd-segment is-disease" style="width: {{ disease_percent }}%" title="{{ disease_cutoff }} · {{ '{:,}'.format(disease.flagged) }} {{ 'คน' if thai else 'people' }}"></span>
+          <span class="ncd-segment is-borderline" style="width: {{ borderline_percent }}%" title="{{ 'เฝ้าระวัง' if thai else 'At risk' }} · {{ '{:,}'.format(borderline.flagged) }} {{ 'คน' if thai else 'people' }}"></span><span class="ncd-segment is-disease" style="width: {{ disease_percent }}%" title="{{ 'ผิดปกติ' if thai else 'Abnormal' }} · {{ '{:,}'.format(disease.flagged) }} {{ 'คน' if thai else 'people' }}"></span>
         </span>
         <strong>{{ '%.1f' | format(total_percent) }}%</strong>
-        <small class="ncd-segment-counts"><span class="is-borderline">{{ borderline_cutoff }}: {{ '{:,}'.format(borderline.flagged) }} {{ 'คน' if thai else 'people' }} ({{ '%.1f' | format(borderline_percent) }}%)</span><span class="is-disease">{{ disease_cutoff }}: {{ '{:,}'.format(disease.flagged) }} {{ 'คน' if thai else 'people' }} ({{ '%.1f' | format(disease_percent) }}%)</span></small>
+        <small class="ncd-segment-counts"><span class="is-borderline">{{ 'เฝ้าระวัง' if thai else 'At risk' }}: {{ '%.1f' | format(borderline_percent) }}% · {{ '{:,}'.format(borderline.flagged) }} {{ 'คน' if thai else 'people' }}</span><span class="is-disease">{{ 'ผิดปกติ' if thai else 'Abnormal' }}: {{ '%.1f' | format(disease_percent) }}% · {{ '{:,}'.format(disease.flagged) }} {{ 'คน' if thai else 'people' }}</span></small>
         {% else %}
         <span class="table-caption">{{ 'ไม่มีผลที่ใช้ได้' if thai else 'No valid results' }}</span>
         {% endif %}

@@ -2,11 +2,17 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
+_knowledge_dir_setting = os.getenv("HEALTH_DYNAMICS_KNOWLEDGE_DIR", "").strip()
+DEFAULT_KNOWLEDGE_DIR = Path(_knowledge_dir_setting or BASE_DIR / "knowledge").expanduser()
+if not DEFAULT_KNOWLEDGE_DIR.is_absolute():
+    DEFAULT_KNOWLEDGE_DIR = BASE_DIR / DEFAULT_KNOWLEDGE_DIR
+DEFAULT_KNOWLEDGE_DIR = DEFAULT_KNOWLEDGE_DIR.resolve()
 
 
 class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
+    KNOWLEDGE_DIR = DEFAULT_KNOWLEDGE_DIR
     REAL_DATABASE_PATH = os.getenv("REAL_DATABASE_PATH", str(BASE_DIR / "health_dynamics.db"))
     SYNTHETIC_DATABASE_PATH = os.getenv(
         "SYNTHETIC_DATABASE_PATH",

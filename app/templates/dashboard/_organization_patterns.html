@@ -54,8 +54,8 @@
       </table>
     </div>
   </div>
-  <p class="table-caption mb-3">{{ 'ชี้ที่พื้นที่ว่างในวงใหญ่เพื่อดูผลรวมของกลุ่ม' if is_thai else 'Hover over the space inside a large circle to see combined outcomes.' }}</p>
   {% set largest_diameter = exploration.pattern_groups | map(attribute='diameter') | max %}
+  <p class="table-caption mb-3">{{ 'ชี้ที่พื้นที่ว่างในวงใหญ่เพื่อดูผลรวมของกลุ่ม' if is_thai else 'Hover over the space inside a large circle to see combined outcomes.' }}</p>
   <div class="explore-pattern-groups">
     {% for cluster in exploration.pattern_groups %}
     {% set cluster_id = 'explore-cluster-outcomes-' ~ loop.index %}
@@ -71,16 +71,32 @@
       <ul id="explore-cluster-{{ loop.index }}" class="explore-cluster" tabindex="0" aria-label="{{ cluster_label }}" aria-describedby="{{ cluster_id }}">
         {% for index, row, x, y, size in cluster.members %}
         {% set campus = (row.campuses | join(', ')) if row.campuses else campus_unknown %}
-        {% set donut = namespace(offset=0, stops=[]) %}
-        {% for key, color in stages %}
-          {% set end = 100 if loop.last else donut.offset + 100 * row.outcome_counts[key] / row.paired_n %}
-          {% set donut.stops = donut.stops + [color ~ ' ' ~ (donut.offset | round(4)) ~ '% ' ~ (end | round(4)) ~ '%'] %}
-          {% set donut.offset = end %}
+        {% set outer = namespace(offset=0, segments=[]) %}
+        {% for key in ['deteriorating_pct', 'persistent_borderline_pct', 'persistent_abnormal_pct'] %}
+          {% set count = row.outcome_counts[key] %}
+          {% if count %}
+            {% set end = outer.offset + 100 * count / row.paired_n %}
+            {% set outer.segments = outer.segments + [outcome_colors[key] ~ ' ' ~ (outer.offset | round(4)) ~ '% ' ~ (end | round(4)) ~ '%'] %}
+            {% set outer.offset = end %}
+          {% endif %}
+        {% endfor %}
+        {% set inner = namespace(offset=0, segments=[]) %}
+        {% for key in ['improving_pct', 'deteriorating_pct'] %}
+          {% set count = row.outcome_counts[key] %}
+          {% if count %}
+            {% set end = inner.offset + 100 * count / row.paired_n %}
+            {% set inner.segments = inner.segments + [outcome_colors[key] ~ ' ' ~ (inner.offset | round(4)) ~ '% ' ~ (end | round(4)) ~ '%'] %}
+            {% set inner.offset = end %}
+          {% endif %}
         {% endfor %}
         {% set age_label = ('อายุเฉลี่ย %.1f ปี' if is_thai else 'Average age %.1f years') | format(row.average_age) if row.average_age is not none else ('ไม่สามารถแสดงอายุเฉลี่ยได้' if is_thai else 'Average age unavailable') %}
         <li class="explore-cluster-member{% if not row.at_risk_count %} is-zero-count{% else %} is-stage-donut{% endif %}"
-            style="left: {{ x }}%; top: {{ y }}%; --member-size: {{ size }}%; --stage-ring: conic-gradient({{ donut.stops | join(', ') }})">
+            style="left: {{ x }}%; top: {{ y }}%; --member-size: {{ size }}%">
           <a href="#explore-group-{{ index }}" aria-label="{{ row.group }}" aria-describedby="explore-circle-age-{{ index }}">
+            <svg class="explore-transition-donut" viewBox="0 0 100 100" aria-hidden="true"
+                 data-total="{{ row.paired_n }}" data-outcomes='{{ row.outcome_counts | tojson }}'
+                 data-colors='{{ outcome_colors | tojson }}'>
+            </svg>
             <small class="explore-cluster-staff">{{ '{:,}'.format(row.at_risk_count) }}</small>
           </a>
           <div id="explore-circle-age-{{ index }}" class="explore-cluster-tooltip" role="tooltip">

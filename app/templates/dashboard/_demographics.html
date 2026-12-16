@@ -5,6 +5,25 @@
       <h2 id="demographic-title" class="title is-4 mb-1">{{ section_title }}</h2>
     </div>
   </div>
+  {% if yoy_brief.population_summary %}
+  <div class="demographic-cohort-summary">
+    <div class="brief-stats">
+      <div class="brief-stat" data-signal="01">
+        <span class="brief-stat-value">{{ yoy_brief.population_summary.matched_person_count }}</span>
+        <span class="brief-stat-label">{{ dashboard_copy.brief.matched_people }}</span>
+      </div>
+      <div class="brief-stat" data-signal="02">
+        <span class="brief-stat-value">{{ yoy_brief.population_summary.latest_person_count }}</span>
+        <span class="brief-stat-label">{{ dashboard_copy.brief.latest_person_count }}</span>
+      </div>
+      <div class="brief-stat" data-signal="03">
+        <span class="brief-stat-value">{{ yoy_brief.population_summary.previous_person_count }}</span>
+        <span class="brief-stat-label">{{ dashboard_copy.brief.previous_person_count }}</span>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  {% include "dashboard/_workforce_representation.html" %}
   <div class="demographic-year-grid">
   {% for demographics in demographics_by_year %}
   <section class="demographic-year" aria-labelledby="demographic-year-{{ demographics.year }}">
@@ -35,7 +54,7 @@
       </figure>
     </div>
     <div class="demographic-gender" aria-label="{{ 'สัดส่วนรหัสเพศ' if current_locale == 'th' else 'Gender code distribution' }}">
-      <h4>{{ 'เพศตามข้อมูลต้นทาง' if current_locale == 'th' else 'Gender in source data' }}</h4>
+      <h4>{{ 'เพศ' if current_locale == 'th' else 'Gender' }}</h4>
       <div class="demographic-gender-chart">
         <svg class="gender-donut" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
           <circle class="gender-donut-track" cx="60" cy="60" r="44" fill="none" />
@@ -62,7 +81,7 @@
       {% endfor %}
         </div>
       </div>
-      <p class="demographic-note">{{ 'แปลรหัสเพศตามคำอธิบายข้อมูลต้นทาง' if current_locale == 'th' else 'Gender labels follow the supplied source mapping.' }}{% if demographics.gender_rows|selectattr('count', 'none')|list %} {{ '· มีการซ่อนกลุ่มที่มีจำนวนน้อย' if current_locale == 'th' else '· Small groups are suppressed.' }}{% endif %}</p>
+      {% if demographics.gender_rows|selectattr('count', 'none')|list %}<p class="demographic-note">{{ 'มีการซ่อนกลุ่มที่มีจำนวนน้อย' if current_locale == 'th' else 'Small groups are suppressed.' }}</p>{% endif %}
     </div>
   </div>
   <p class="is-size-7 has-text-grey mt-3 mb-0">{{ demographics.total }} {{ 'คนในกลุ่มข้อมูล' if current_locale == 'th' else 'people in cohort' }} · {{ demographics.age_count }} {{ 'คนมีข้อมูลอายุ' if current_locale == 'th' else 'with recorded age' }} · {{ 'สัดส่วนคิดจากกลุ่มข้อมูลทั้งหมด' if current_locale == 'th' else 'Percentages use the full cohort as denominator.' }}</p>

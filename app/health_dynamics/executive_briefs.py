@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -16,7 +17,6 @@ from app.health_dynamics.localization import (
 from app.models import ExecutiveBrief
 from app.health_dynamics.explorations import build_exploration_actions
 from app.health_dynamics.insight_rules import (
-    build_approved_numeric_claims,
     build_fallback_executive_brief,
     build_verified_insight_payload,
     build_verified_insight_packets,
@@ -24,7 +24,15 @@ from app.health_dynamics.insight_rules import (
 )
 from analytics.brief_format import parse_brief_sections, missing_brief_sections
 from analytics.llm_client import LocalLLMError, generate_dashboard_summary
-from analytics.demographic_context import approved_demographic_claims, build_demographic_health_context
+from analytics.demographic_context import build_demographic_health_context
+from analytics.executive_narrative import (
+    NARRATIVE_PROTOCOL_VERSION,
+    build_deterministic_perspective,
+    build_longitudinal_measure_summary,
+    build_narrative_evidence,
+    validate_narrative_evidence,
+    validate_narrative_shape,
+)
 
 
 UNAVAILABLE_BRIEF = {
@@ -81,7 +89,7 @@ def build_dashboard_verified_insights(yoy_brief: dict) -> list[dict]:
     )
 
 
-def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None, organization_id: str | None = None, demographic_context: dict | None = None) -> str:
+def calculate_data_signature(*, year: int, brief_type: str, insight_packets: list[dict], locale: str, previous_year: int | None = None, organization_id: str | None = None, demographic_context: dict | None = None, narrative_evidence: dict | None = None) -> str:
     serialized = json.dumps(
         {
             "year": year,
@@ -90,6 +98,8 @@ def calculate_data_signature(*, year: int, brief_type: str, insight_packets: lis
             "brief_type": brief_type,
             "insight_packets": insight_packets,
             "demographic_context": demographic_context or {"available": False, "findings": []},
+            "narrative_evidence": narrative_evidence or {},
+            "narrative_protocol_version": NARRATIVE_PROTOCOL_VERSION,
             "locale": normalize_locale(locale),
         },
         sort_keys=True,
@@ -127,6 +137,7 @@ def serialize_brief_record(record: ExecutiveBrief, *, locale: str | None = None)
 
     return {
         "available": True,
+        "narrative_protocol_version": NARRATIVE_PROTOCOL_VERSION,
         "headline": record.headline or "",
         "executive_summary": record.executive_summary or "",
         "why_it_matters": record.why_it_matters or "",
@@ -169,6 +180,8 @@ def load_or_create_executive_brief(
     organization_key: int | None = None,
     minimum_cell_size: int = 5,
     force_regenerate: bool = False,
+    on_token=None,
+    on_preview=None,
 ) -> dict:
     active_locale = normalize_locale(locale)
     ensure_executive_brief_table()
@@ -190,12 +203,31 @@ def load_or_create_executive_brief(
         organization_key=organization_key,
         locale=active_locale,
         minimum_cell_size=minimum_cell_size,
+        measure_codes=[packet["metric"] for packet in insight_packets],
     )
+    longitudinal_summary = build_longitudinal_measure_summary(
+        year=latest_year,
+        organization_key=organization_key,
+        measure_codes=[packet["metric"] for packet in insight_packets],
+    )
+    narrative_evidence = build_narrative_evidence(
+        insight_packets,
+        previous_year=yoy_brief.get("previous_year"),
+        latest_year=latest_year,
+        demographic_context=demographic_context,
+        longitudinal_summary=longitudinal_summary,
+        department_attention=yoy_brief.get("department_attention", []),
+        suggested_explorations=yoy_brief.get("suggested_explorations", []),
+        minimum_cell_size=minimum_cell_size,
+        locale=active_locale,
+    )
+    narrative_evidence["longitudinal_by_measure"] = longitudinal_summary.get("by_measure", {})
     verified_payload = build_verified_insight_payload(
         insight_packets,
         latest_year=yoy_brief.get("latest_year"),
         previous_year=yoy_brief.get("previous_year"),
         demographic_context=demographic_context,
+        narrative_evidence=narrative_evidence,
     )
     data_signature = calculate_data_signature(
         year=latest_year,
@@ -205,6 +237,7 @@ def load_or_create_executive_brief(
         insight_packets=insight_packets,
         locale=active_locale,
         demographic_context=demographic_context,
+        narrative_evidence=narrative_evidence,
     )
 
     diagnostic_code = None
@@ -221,6 +254,9 @@ def load_or_create_executive_brief(
         if existing is not None:
             return serialize_brief_record(existing, locale=active_locale)
 
+    if on_preview is not None:
+        on_preview(build_deterministic_perspective(narrative_evidence, locale=active_locale))
+
     try:
         summary_text, model_name = generate_dashboard_summary(
             verified_payload,
@@ -228,6 +264,7 @@ def load_or_create_executive_brief(
             model=model,
             api_key=api_key,
             locale=active_locale,
+            on_token=on_token,
         )
         generation_status = "fallback" if model_name and model_name.endswith("(fallback)") else "generated"
         validation_status = "passed"
@@ -246,14 +283,17 @@ def load_or_create_executive_brief(
             error_message=str(exc),
         )
     except Exception as exc:
+        db.session.rollback()
+        logging.getLogger(__name__).exception("Executive brief generation failed; using deterministic fallback")
         summary_text = build_fallback_executive_brief(insight_packets, locale=active_locale)
         model_name = "deterministic-fallback"
         generation_status = "fallback"
         validation_status = "passed"
-        diagnostic_code, diagnostic_message = classify_brief_diagnostic(
-            generation_status=generation_status,
-            model_name=model_name,
-            error_message=str(exc),
+        diagnostic_code = "executive_brief_generation_failed"
+        diagnostic_message = (
+            "ไม่สามารถสร้างสรุปด้วย AI ได้ จึงแสดงสรุปจากข้อมูลที่ตรวจสอบแล้วแทน"
+            if active_locale == "th" else
+            "AI summary generation failed, so a summary based on verified data is shown instead."
         )
 
     sections = parse_brief_sections(summary_text)
@@ -268,27 +308,20 @@ def load_or_create_executive_brief(
             parse_failed=True,
         )
 
-    approved_claim_texts = [
-        claim["text"]
-        for packet in insight_packets[:1]
-        for claim in build_approved_numeric_claims(
-            packet,
-            previous_year=yoy_brief.get("previous_year"),
-            latest_year=yoy_brief.get("latest_year"),
-            locale=active_locale,
+    perspective_valid, perspective_issues = validate_narrative_shape(sections["executive_summary"], locale=active_locale)
+    evidence_valid, evidence_issues = validate_narrative_evidence(sections["executive_summary"], narrative_evidence)
+    if (not perspective_valid or not evidence_valid) and generation_status == "generated":
+        sections["executive_summary"] = build_deterministic_perspective(narrative_evidence, locale=active_locale)
+        generation_status = "fallback"
+        validation_status = "passed"
+        model_name = f"{model_name} (fallback)" if model_name else "deterministic-fallback"
+        diagnostic_code, diagnostic_message = classify_brief_diagnostic(
+            generation_status="fallback",
+            model_name=model_name,
         )
-    ]
-    if approved_claim_texts and generation_status == "generated":
-        qualitative_summary = sections["executive_summary"].strip()
-        sections["executive_summary"] = "\n".join(approved_claim_texts)
-        if qualitative_summary:
-            sections["executive_summary"] += f"\n\n{qualitative_summary}"
 
-    demographic_claims = approved_demographic_claims(demographic_context, locale=active_locale)[:2]
-    if demographic_claims:
-        sections["executive_summary"] = "\n\n".join(
-            part for part in (sections["executive_summary"].strip(), *demographic_claims) if part
-        )
+    if generation_status == "fallback" or (model_name and model_name.endswith("(fallback)")):
+        sections["executive_summary"] = build_deterministic_perspective(narrative_evidence, locale=active_locale)
 
     generation_status, validation_status = normalize_executive_brief_statuses(
         model_name=model_name,

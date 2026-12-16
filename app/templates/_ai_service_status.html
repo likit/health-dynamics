@@ -1,0 +1,43 @@
+<section id="ai-service-status" class="notification {{ 'is-success is-light' if ai_status.available else 'is-warning is-light' }} mb-5"
+         aria-live="polite" aria-atomic="true">
+  <p class="has-text-weight-semibold">
+    {{ 'บริการ AI' if current_locale == 'th' else 'AI services' }}
+    <span class="tag {{ 'is-success' if ai_status.available else 'is-warning' }} ml-2">
+      {% if ai_status.available %}{{ 'พร้อมใช้งาน' if current_locale == 'th' else 'Available' }}
+      {% else %}{{ 'ไม่พร้อมใช้งาน' if current_locale == 'th' else 'Unavailable' }}{% endif %}
+    </span>
+  </p>
+  {% if ai_status.available %}
+  <p class="mb-0">
+    {% if ai_status.provider == 'typhoon' and ai_status.primary_available %}
+      {% if current_locale == 'th' %}Typhoon AI เชื่อมต่อได้สำหรับการสร้างสรุปและการวิเคราะห์ด้วย AI{% else %}Typhoon AI is reachable for AI-generated summaries and analysis.{% endif %}
+    {% elif ai_status.provider == 'typhoon' %}
+      {% if current_locale == 'th' %}Typhoon AI เชื่อมต่อไม่ได้ในขณะนี้ แต่มีโมเดล Ollama {{ ai_status.ollama_model_label }} สำหรับใช้งานแทน{% else %}Typhoon AI is unreachable, but the Ollama fallback model {{ ai_status.ollama_model_label }} is installed.{% endif %}
+    {% else %}
+      {% if current_locale == 'th' %}พบโมเดล Ollama {{ ai_status.ollama_model_label }} พร้อมใช้งาน{% else %}Ollama model {{ ai_status.ollama_model_label }} is installed and available.{% endif %}
+    {% endif %}
+  </p>
+  {% if ai_status.provider == 'typhoon' %}
+  <p class="is-size-7 mt-1 mb-0">
+    {% if ai_status.ollama_model_available %}
+      {% if current_locale == 'th' %}โมเดลสำรอง Ollama พร้อมใช้งาน{% else %}Ollama fallback model is installed.{% endif %}
+    {% elif ai_status.ollama_reachable %}
+      {% if current_locale == 'th' %}ยังไม่พบโมเดลสำรอง Ollama {{ ai_status.ollama_model_label }}{% else %}Ollama is reachable, but fallback model {{ ai_status.ollama_model_label }} is not installed.{% endif %}
+    {% else %}
+      {% if current_locale == 'th' %}ไม่สามารถเชื่อมต่อ Ollama เพื่อตรวจสอบโมเดลสำรองได้{% else %}Ollama could not be reached to check the fallback model.{% endif %}
+    {% endif %}
+  </p>
+  {% endif %}
+  {% else %}
+  <p class="mb-0">
+    {% if ai_status.provider == 'local' and ai_status.ollama_reachable %}
+      {% if current_locale == 'th' %}Ollama เชื่อมต่อได้ แต่ยังไม่ได้ติดตั้งโมเดล {{ ai_status.ollama_model_label }}{% else %}Ollama is reachable, but model {{ ai_status.ollama_model_label }} is not installed.{% endif %}
+    {% elif ai_status.provider == 'typhoon' and ai_status.ollama_reachable %}
+      {% if current_locale == 'th' %}Typhoon AI เชื่อมต่อไม่ได้ และยังไม่ได้ติดตั้งโมเดล Ollama สำรอง {{ ai_status.ollama_model_label }}{% else %}Typhoon AI is unreachable and the Ollama fallback model {{ ai_status.ollama_model_label }} is not installed.{% endif %}
+    {% else %}
+      {% if current_locale == 'th' %}ไม่สามารถเชื่อมต่อกับ {{ ai_status.provider_label }}{% if ai_status.provider == 'typhoon' %} หรือ Ollama{% endif %} ได้ในขณะนี้{% else %}{{ ai_status.provider_label }}{% if ai_status.provider == 'typhoon' %} and Ollama{% endif %} cannot be reached right now.{% endif %}
+    {% endif %}
+    {% if current_locale == 'th' %} ข้อมูลจากแดชบอร์ดและสรุปตามหลักฐานยังใช้งานได้{% else %} Dashboard data and evidence-based summaries remain available.{% endif %}
+  </p>
+  {% endif %}
+</section>

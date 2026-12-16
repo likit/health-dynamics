@@ -71,25 +71,6 @@
   </div>
 </section>
 
-<div id="dashboard-cohort" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
-  {% if yoy_brief.population_summary %}
-          <div class="brief-stats mb-4">
-            <div class="brief-stat" data-signal="01">
-              <span class="brief-stat-value">{{ yoy_brief.population_summary.matched_person_count }}</span>
-              <span class="brief-stat-label">{{ dashboard_copy.brief.matched_people }}</span>
-            </div>
-            <div class="brief-stat" data-signal="02">
-              <span class="brief-stat-value">{{ yoy_brief.population_summary.latest_person_count }}</span>
-              <span class="brief-stat-label">{{ dashboard_copy.brief.latest_person_count }}</span>
-            </div>
-            <div class="brief-stat" data-signal="03">
-              <span class="brief-stat-value">{{ yoy_brief.population_summary.previous_person_count }}</span>
-              <span class="brief-stat-label">{{ dashboard_copy.brief.previous_person_count }}</span>
-            </div>
-          </div>
-  {% endif %}
-  {% include "dashboard/_workforce_representation.html" %}
-</div>
 {% if persisted_executive_brief.available %}
 <div id="dashboard-brief-visual" {% if request.headers.get('HX-Request') and request.headers.get('HX-Current-URL', '/dashboard').split('?')[0].endswith('/dashboard') %}hx-swap-oob="innerHTML"{% endif %}>
 {% include "_visual_insight_card.html" %}

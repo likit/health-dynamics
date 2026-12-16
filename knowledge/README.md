@@ -11,6 +11,7 @@ This folder contains editable Markdown guidance used by the Health Dynamics app.
 ## Current Design
 
 - `ncd_guidance.md` stores short sections keyed by topic.
+- `reporting/executive-narrative-protocol.md` versions the evidence and writing rules for the executive perspective.
 - `analytics/knowledge_retrieval.py` uses simple keyword matching to retrieve relevant sections.
 
 ## Authoring Style

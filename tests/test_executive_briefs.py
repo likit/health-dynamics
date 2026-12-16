@@ -102,9 +102,11 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
         self.assertIn("Persistent BMI abnormality", result["headline"])
         self.assertNotIn("English:", result["headline"])
         self.assertEqual(ExecutiveBrief.query.count(), 1)
-        self.assertEqual(result["generation_status"], "generated")
-        self.assertIn("Among 120 employees", result["executive_summary"])
-        self.assertNotIn("Among 140 employees", result["executive_summary"])
+        self.assertEqual(result["narrative_protocol_version"], "1.3.0")
+        self.assertEqual(result["generation_status"], "fallback")
+        self.assertIn("BMI", result["executive_summary"])
+        self.assertIn("LDL", result["executive_summary"])
+        self.assertIn("Next,", result["executive_summary"])
         mock_generate.assert_called_once()
 
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
@@ -219,6 +221,13 @@ class ExecutiveBriefPersistenceTestCase(unittest.TestCase):
         self.assertNotEqual(first["headline"], second["headline"])
         self.assertEqual(ExecutiveBrief.query.count(), 1)
         self.assertEqual(mock_generate.call_count, 2)
+
+    def test_narrative_protocol_version_is_part_of_the_cache_signature(self) -> None:
+        common = dict(year=2026, previous_year=2025, brief_type="executive_dashboard",
+            insight_packets=[], locale="en", narrative_evidence={"protocol_version": "1.1.0"})
+        version_one = calculate_data_signature(**common)
+        version_two = calculate_data_signature(**{**common, "narrative_evidence": {"protocol_version": "1.3.0"}})
+        self.assertNotEqual(version_one, version_two)
 
     @patch("app.health_dynamics.executive_briefs.generate_dashboard_summary")
     def test_failed_validation_uses_fallback(self, mock_generate) -> None:

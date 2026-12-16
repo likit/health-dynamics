@@ -8,6 +8,14 @@
   <h2 id="ncd-overlap-title" class="title is-4 mb-2">{{ 'ผลคัดกรองที่พบร่วมกัน' if thai else 'Overlapping screening findings' }}</h2>
   <p class="table-caption mb-3">{{ 'นับเฉพาะผู้ที่มีผลตรวจใช้ได้ครบทั้งสามรายการ ผลถึงเกณฑ์เป็นผลคัดกรองเบื้องต้น' if thai else 'Includes participants with valid results for all three measures. Thresholds indicate screening findings.' }}</p>
   <p class="table-caption mb-3">{{ 'ในแผนภาพ BMI ≥ 25 รวมอยู่ในกลุ่ม BMI ≥ 23 ด้วย' if thai else 'In this diagram, BMI ≥25 is also included in the BMI ≥23 group.' }}</p>
+  <h3 class="title is-5 mt-4 mb-1">{{ 'จำนวนผู้มีความเสี่ยง 1, 2 หรือ 3 รายการ' if thai else 'Employees with 1, 2, or 3 screening risks' }}</h3>
+  <p class="table-caption mb-2">{{ 'ร้อยละของผู้เข้ารับการตรวจที่มีผลครบทั้งสามรายการในแต่ละปี' if thai else 'Percent of participants with complete results for all three measures in each year.' }}</p>
+  {% if risk_count_chart.available %}
+  <div class="ncd-risk-count-chart" data-ncd-risk-count-chart role="img" aria-label="{{ 'แผนภูมิแท่งเปรียบเทียบจำนวนผู้มีความเสี่ยง 1, 2 หรือ 3 รายการในสองปี' if thai else 'Clustered column chart comparing employees with one, two, or three screening risks across both years' }}"></div>
+  <script type="application/json" data-ncd-risk-count-spec>{{ risk_count_chart | tojson }}</script>
+  {% else %}
+  <p class="notification is-light">{{ 'ไม่สามารถแสดงกราฟเปรียบเทียบได้ เนื่องจากข้อมูลบางปีถูกซ่อนเพื่อคุ้มครองความเป็นส่วนตัว ไม่มีผลตรวจครบทั้งสามรายการ หรือไม่มีปีเปรียบเทียบ' if thai else 'The comparison chart is unavailable because results are suppressed for privacy, no participants have complete results for all three measures, or a comparison year is missing.' }}</p>
+  {% endif %}
   <div class="ncd-venn-years">
   {% for overlap in results %}
   <section aria-labelledby="ncd-overlap-year-{{ overlap.year }}">

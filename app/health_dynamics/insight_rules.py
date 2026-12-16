@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.health_dynamics.localization import (
@@ -138,12 +139,14 @@ def build_verified_insight_payload(
     latest_year: int | None = None,
     previous_year: int | None = None,
     demographic_context: dict | None = None,
+    narrative_evidence: dict | None = None,
 ) -> dict[str, Any]:
     return {
         "latest_year": latest_year,
         "previous_year": previous_year,
         "verified_insights": insight_packets,
         "demographic_context": demographic_context or {"available": False, "findings": []},
+        "narrative_evidence": narrative_evidence or {},
     }
 
 
@@ -195,6 +198,17 @@ def build_approved_numeric_claims(
             "text": prevalence_text,
             "numbers": [str(previous_year), str(latest_year), f"{previous:.1f}", f"{latest:.1f}", f"{delta:+.2f}"],
         },
+        {
+            "claim_id": f"{metric}_PERSISTENCE_AND_PREVALENCE",
+            "text": (
+                f"Among {paired_n:,} people assessed in both years, {persistent:.1f}% remained in an abnormal {metric} category, "
+                f"while matched-cohort abnormal-result prevalence changed from {previous:.1f}% in {previous_year} to {latest:.1f}% in {latest_year}."
+                if active_locale != "th" else
+                f"ในกลุ่ม {paired_n} คนที่มีผลตรวจทั้งสองปี {persistent:.1f}% ยังคงอยู่ในเกณฑ์ผิดปกติ "
+                f"ขณะที่สัดส่วนในกลุ่มที่จับคู่เปลี่ยนจาก {previous:.1f}% ในปี {previous_year} เป็น {latest:.1f}% ในปี {latest_year}"
+            ),
+            "numbers": [str(paired_n), f"{persistent:.1f}", str(previous_year), str(latest_year), f"{previous:.1f}", f"{latest:.1f}"],
+        },
     ]
 
 
@@ -228,24 +242,17 @@ def validate_generated_summary(
         for term in unsupported_clinical_terms:
             if term in lowered:
                 issues.append(f"Unsupported clinical outcome '{term}' detected.")
-    globally_allowed_terms = {
-        term.lower()
-        for packet in insight_packets
-        for term in packet.get("allowed_terms", [])
-    }
-    for packet in insight_packets:
-        for forbidden_term in packet.get("forbidden_terms", []):
-            normalized_term = forbidden_term.lower()
-            if normalized_term in globally_allowed_terms:
-                continue
-            if normalized_term in lowered:
-                issues.append(f"{packet['metric']}: forbidden term '{forbidden_term}' detected.")
-
     sentences = [
         part.strip()
         for part in re.split(r"(?:\n+|(?<!\d)\.(?!\d)|[!?。]+)", summary)
         if part.strip()
     ]
+    def canonical_number(value: str) -> str:
+        try:
+            return format(Decimal(value.replace(",", "")).normalize(), "f")
+        except InvalidOperation:
+            return value.replace(",", "")
+
     for sentence in sentences:
         mentioned_packets = [
             packet
@@ -255,11 +262,52 @@ def validate_generated_summary(
         numbers = set(re.findall(r"[+-]?\d+(?:\.\d+)?", sentence.replace(",", "")))
         if len(mentioned_packets) != 1 or len(numbers) < 2:
             continue
-        approved_number_sets = [set(claim["numbers"]) for claim in mentioned_packets[0].get("approved_claims", [])]
-        if approved_number_sets and not any(numbers <= approved_numbers for approved_numbers in approved_number_sets):
+        normalized_numbers = {canonical_number(number) for number in numbers}
+        approved_number_sets = [
+            {canonical_number(number) for number in claim["numbers"]}
+            for claim in mentioned_packets[0].get("approved_claims", [])
+        ]
+        if approved_number_sets and not any(normalized_numbers == approved_numbers for approved_numbers in approved_number_sets):
             issues.append(
                 f"{mentioned_packets[0]['metric']}: numeric values combine facts from different approved claims."
             )
+    for packet in insight_packets:
+        evidence = packet.get("evidence", {})
+        metric = packet["metric"]
+        aliases = {
+            "TG": ("TG", "triglyceride", "triglycerides", "ไตรกลีเซอไรด์"),
+            "Gluc": ("Gluc", "glucose", "blood sugar", "น้ำตาลในเลือด"),
+            "BP": ("BP", "blood pressure", "ความดันโลหิต"),
+        }.get(metric, (metric,))
+        metric_sentences = []
+        for sentence in sentences:
+            clauses = re.split(r"\bwhile\b|\bwhereas\b|,|;", sentence, flags=re.IGNORECASE)
+            metric_sentences.extend(clause.lower() for clause in clauses
+                if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(alias.lower())}(?![A-Za-z0-9])", clause.lower()) for alias in aliases))
+        persistent_pct = float(evidence.get("persistent_abnormal_pct", 0) or 0)
+        deteriorating_pct = float(evidence.get("deteriorating_pct", 0) or 0)
+        improving_pct = float(evidence.get("improving_pct", 0) or 0)
+        thresholds = INSIGHT_RULES.get(metric, {})
+        for sentence in metric_sentences:
+            if any(term in sentence for term in ("persistent", "remained abnormal", "remained in an abnormal", "ผิดปกติต่อเนื่อง", "ยังคงผิดปกติ")) and persistent_pct <= 0:
+                issues.append(f"{metric}: persistent abnormality is not supported by the supplied transitions.")
+            worsening_terms = ("worsening", "deteriorat", "less favorable", "higher-risk", "แย่ลง", "ทรุดลง")
+            if any(term in sentence for term in worsening_terms) and deteriorating_pct < thresholds.get("deteriorating_notable", 0):
+                if not ("prevalence" in sentence and float(evidence.get("matched_delta_percentage_points") or 0) > 0):
+                    issues.append(f"{metric}: worsening or deterioration wording is not supported at the notable threshold.")
+            improving_terms = ("improv", "more favorable", "ดีขึ้น")
+            if any(term in sentence for term in improving_terms) and improving_pct < thresholds.get("improving_notable", 0):
+                issues.append(f"{metric}: improvement wording is not supported at the notable threshold.")
+            if "increased" in sentence or "increases" in sentence or "rose" in sentence:
+                if any(term in sentence for term in ("prevalence", "share", "abnormal-result")):
+                    if float(evidence.get("matched_delta_percentage_points") or 0) <= 0:
+                        issues.append(f"{metric}: prevalence is described as increasing in the wrong direction.")
+                elif deteriorating_pct < thresholds.get("deteriorating_notable", 0):
+                    issues.append(f"{metric}: increase wording is not supported by the supplied transitions.")
+            if "decreased" in sentence or "decreases" in sentence or "fell" in sentence:
+                if any(term in sentence for term in ("prevalence", "share", "abnormal-result")):
+                    if float(evidence.get("matched_delta_percentage_points") or 0) >= 0:
+                        issues.append(f"{metric}: prevalence is described as decreasing in the wrong direction.")
     return (len(issues) == 0, issues)
 
 

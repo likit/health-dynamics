@@ -23,6 +23,7 @@
             <span class="title is-5 mb-0">{{ archetype_name }}</span>
           </p>
           <p class="has-text-grey mb-0">{{ dashboard_copy.archetypes.records.format(count=archetype_summary.distribution[0].count) }}</p>
+          <a class="button is-small is-light mt-3" href="{{ url_for('main.movement_analysis', lang=current_locale, year=selected_year, previous_year=comparison_year, organization_id=selected_organization_id) }}">{{ 'เพิ่มเติม…' if current_locale == 'th' else 'More…' }}</a>
         </div>
       </div>
       <div class="column is-4">

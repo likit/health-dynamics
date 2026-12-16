@@ -123,7 +123,7 @@ class OrganizationDashboardTest(unittest.TestCase):
         key = self.faculty.organization_key
         with self.app.test_request_context(f"/dashboard?organization_id={key}"):
             brief = generate_yoy_brief()
-        summary = dict(available=True, headline="Science findings", executive_summary="Science results",
+        summary = dict(available=True, headline="Science findings", executive_summary="LDL results for Science",
             insight_packets=build_dashboard_verified_insights(brief))
         candidates = build_summary_visual_candidates(summary=summary, year=2026, previous_year=2025,
             organization_key=key, minimum_cell_size=1)

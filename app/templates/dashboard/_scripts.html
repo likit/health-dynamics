@@ -7,6 +7,7 @@
 {% include "dashboard/_htmx.html" %}
 {% if not evidence_only %}
 {% include "dashboard/_vega.html" %}
-<script defer src="{{ url_for('static', filename='health-profile.js') }}"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
+<script defer src="{{ url_for('static', filename='health-profile.js', v='20261214-ncd-risk-share-chart') }}"></script>
 {% endif %}
-<script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+<script defer src="{{ url_for('static', filename='dashboard.js', v='20261215-typhoon-streaming-htmx') }}"></script>

@@ -2,10 +2,44 @@
 
 {% block title %}Health Dynamics{% endblock %}
 
+{% block extra_head %}
+<style>
+  .home-hero { position: relative; min-height: clamp(30rem, 54vw, 46rem); overflow: hidden; border: 1px solid rgba(148, 163, 184, .24); border-radius: 1.25rem; background: #07152d; isolation: isolate; }
+  .home-hero-art { position: absolute; z-index: -2; inset: 0; margin: 0; }
+  .home-hero-art::after { position: absolute; inset: 0; content: ""; background: linear-gradient(90deg, rgba(4, 15, 34, .94) 0%, rgba(4, 15, 34, .78) 38%, rgba(4, 15, 34, .18) 76%, rgba(4, 15, 34, .06) 100%); }
+  .home-hero-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  .home-hero-copy { position: relative; z-index: 1; display: flex; min-height: clamp(30rem, 54vw, 46rem); max-width: 54rem; flex-direction: column; align-items: flex-start; justify-content: center; padding: clamp(2rem, 6vw, 6rem); }
+  .home-hero-version { margin-bottom: 1rem; color: #6debd2; font-size: .8rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  .home-hero-title { color: #f5fbff; font-size: clamp(2.7rem, 6.5vw, 6rem); font-weight: 750; letter-spacing: -.04em; line-height: 1.02; }
+  .home-hero-credit { max-width: 42rem; color: #d9e9f2; font-size: clamp(1.2rem, 2.2vw, 1.75rem); font-weight: 550; line-height: 1.5; }
+  .home-hero-description { max-width: 36rem; color: #b4c9db !important; }
+  @media (max-width: 768px) {
+    .home-hero { min-height: 34rem; }
+    .home-hero-art img { object-position: 58% center; }
+    .home-hero-art::after { background: linear-gradient(90deg, rgba(4, 15, 34, .92), rgba(4, 15, 34, .55)); }
+    .home-hero-copy { min-height: 34rem; padding: 1.75rem; }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<section class="mb-6">
-  <h1 class="title is-2 mb-2">Health Dynamics</h1>
-  <p class="subtitle is-5 has-text-grey mb-0">{{ 'ค้นหาหน่วยงานของคุณเพื่อสำรวจข้อมูลสุขภาพบุคลากร' if current_locale == 'th' else 'Find your organization to explore employee health data.' }}</p>
+<section class="home-hero mb-6" aria-labelledby="home-hero-title">
+  <figure class="home-hero-art" aria-hidden="true">
+    <img src="{{ url_for('static', filename='health-dynamics-light.svg') }}" alt="" fetchpriority="high">
+  </figure>
+  <div class="home-hero-copy">
+    <p class="home-hero-version">Version 1.0a</p>
+    <h1 id="home-hero-title" class="home-hero-title mb-4">Health Dynamics</h1>
+    <p class="home-hero-credit mb-4">Faculty of Medical Technology, Mahidol University</p>
+    <p class="home-hero-description mb-0">Explore workforce health trends, identify emerging risks, and track change over time.</p>
+  </div>
+</section>
+
+<section id="ai-service-status" class="notification is-light mb-5"
+         hx-get="{{ url_for('main.ai_service_status') }}" hx-trigger="load" hx-swap="outerHTML"
+         aria-live="polite" aria-atomic="true">
+  <p class="has-text-weight-semibold">{{ 'บริการ AI' if current_locale == 'th' else 'AI services' }}</p>
+  <p class="mb-0">{{ 'กำลังตรวจสอบความพร้อมใช้งาน…' if current_locale == 'th' else 'Checking service availability…' }}</p>
 </section>
 
 <section class="box mb-6" aria-labelledby="organization-search-title">

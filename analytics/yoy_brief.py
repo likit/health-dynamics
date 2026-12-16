@@ -80,7 +80,6 @@ def generate_yoy_brief(*, locale: str = "en", year: int | None = None, previous_
         previous_measure_maps,
         latest_measure_maps,
     )
-
     trajectory_rows = load_selected_year_movements(previous_year, latest_year, previous_measure_maps, latest_measure_maps, organization_key=organization_key)
     trajectory_movement = summarize_trajectory_movement(trajectory_rows)
     trajectory_measure_summary = summarize_trajectory_by_measure(
@@ -457,6 +456,7 @@ def summarize_department_attention(rows: list[dict]) -> list[dict]:
         summary.append(
             {
                 "department": department,
+                "paired_employee_count": len({row.get("person_key") for row in department_rows if row.get("person_key") is not None}),
                 "worsening_percent": round(
                     calculate_percentage(
                         len([row for row in department_rows if row["trajectory_class"] == "worsening"]),

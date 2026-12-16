@@ -1,6 +1,7 @@
 <section id="dashboard-{{ section_key }}" data-dashboard-section data-section-state="{{ 'loaded' if section_loaded else 'loading' }}"
          aria-label="{{ section_title }}" aria-busy="{{ 'false' if section_loaded else 'true' }}"
-         {% if not section_loaded %}hx-get="{{ section_url }}" hx-trigger="{{ section_trigger }}" hx-swap="outerHTML" hx-request='{"timeout":120000}'{% endif %}>
+         {% if not section_loaded and section_key == 'executive' %}data-executive-stream-url="{{ section_stream_url }}"
+         {% elif not section_loaded %}hx-get="{{ section_url }}" hx-trigger="{{ section_trigger }}" hx-swap="outerHTML" hx-request='{"timeout":120000}'{% endif %}>
   {% if section_loaded %}
     {% include section_template %}
   {% else %}

@@ -171,15 +171,30 @@ def build_summary_visual_candidates(*, summary, year, previous_year, locale="en"
         packet = packets[candidate["indicator"]]
         candidate["summary_finding"] = f"{localized_metric_label(packet['metric'], locale=locale)} · {localized_pattern_label(packet['pattern'], locale=locale)}"
         candidate["evidence"]["summary_pattern"] = packet["pattern"]
+    # A year-over-year abnormal-share comparison can look flat even when the
+    # matched-person trajectory is deteriorating (or improving). For automatic
+    # recommendations, prefer the chart that directly represents the summary's
+    # verified pattern. Keep comparison charts available for manual exploration.
+    pattern_metrics = {
+        item["indicator"] for item in candidates if item["chart_type"] == "summary_patterns"
+    }
+    for candidate in candidates:
+        candidate["ai_recommended"] = not (
+            candidate["chart_type"] == "year_comparison"
+            and candidate["indicator"] in pattern_metrics
+        )
     return sorted(candidates, key=lambda item: (-item["priority"], item["candidate_id"]))
 
 
 def select_visual_insight(candidates, *, locale="en", base_url=None, model=None, api_key=None, summary_context=None):
     if not candidates:
         return dict(candidate=None, selection="empty", model=None)
+    ai_candidates = [candidate for candidate in candidates if candidate.get("ai_recommended", True)]
+    if not ai_candidates:
+        ai_candidates = candidates
     # No IDs, source rows, or suppressed groups enter the LLM request.
     menu = [{key: candidate[key] for key in ("candidate_id", "chart_type", "indicator", "evidence")}
-            for candidate in candidates]
+            for candidate in ai_candidates]
     client = None
     try:
         client = build_client(base_url=base_url, model=model, api_key=api_key)
@@ -198,10 +213,10 @@ def select_visual_insight(candidates, *, locale="en", base_url=None, model=None,
         choice = json.loads(text)
         if not isinstance(choice, dict) or set(choice) != {"candidate_id"} or not isinstance(choice["candidate_id"], str):
             raise ValueError("Invalid visual selection response")
-        selected = next((candidate for candidate in candidates if candidate["candidate_id"] == choice["candidate_id"]), None)
+        selected = next((candidate for candidate in ai_candidates if candidate["candidate_id"] == choice["candidate_id"]), None)
         if selected is None:
             raise ValueError("Model selected an unavailable chart")
         return dict(candidate=selected, selection="ai", model=client.model, provider=client.provider)
     except Exception as exc:
         logger.warning("Visual insight selection used fallback: %s", type(exc).__name__)
-        return dict(candidate=candidates[0], selection="fallback", model=None)
+        return dict(candidate=ai_candidates[0], selection="fallback", model=None)

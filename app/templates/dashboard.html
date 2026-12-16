@@ -44,12 +44,7 @@
         {% include "_dashboard_years.html" %}
       </div>
     {% endif %}
-    {% if not evidence_only and item.key == 'profile' %}
-      <div id="dashboard-cohort" class="briefing-cohort mb-5" aria-live="polite" aria-label="{{ 'ขนาดกลุ่มบุคลากร' if current_locale == 'th' else 'Cohort size' }}">
-        <p class="has-text-grey">{{ 'กำลังเตรียมจำนวนผู้เข้ารับการตรวจ…' if current_locale == 'th' else 'Preparing cohort figures…' }}</p>
-      </div>
-    {% endif %}
-    {% with section_key=item.key, section_title=item.title, section_url=item.url, section_trigger=item.trigger, section_loaded=false %}
+    {% with section_key=item.key, section_title=item.title, section_url=item.url, section_stream_url=item.stream_url, section_trigger=item.trigger, section_loaded=false %}
       {% include "dashboard/_section.html" %}
     {% endwith %}
     {% if not evidence_only and item.key == 'executive' %}

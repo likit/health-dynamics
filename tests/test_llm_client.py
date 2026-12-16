@@ -8,10 +8,59 @@ from analytics.llm_client import (
     build_client,
     generate_dashboard_summary,
 )
+from analytics.executive_narrative import build_deterministic_perspective
 from config import Config
 
 
 class BuildClientTests(unittest.TestCase):
+    def test_executive_perspective_retries_with_validation_feedback(self):
+        packet = {
+            "metric": "BMI", "pattern": "persistent_abnormal", "severity": "high",
+            "message": "Persistent BMI abnormality is a leading concern.",
+            "allowed_terms": ["persistent", "remained abnormal"],
+            "forbidden_terms": ["worsening", "deteriorating", "increased"],
+            "recommended_drilldown": ["department", "age_group"], "caveat": None,
+            "evidence": {
+                "persistent_abnormal_pct": 41.3, "deteriorating_pct": 8.0, "improving_pct": 6.0,
+                "paired_n": 4986, "matched_previous_abnormal_pct": 44.9,
+                "matched_latest_abnormal_pct": 46.4, "matched_delta_percentage_points": 1.5,
+            },
+        }
+        narrative_evidence = {
+            "protocol_version": "1.3.0", "reporting_year": 2026,
+            "findings": [{
+                "measure": "BMI", "year_over_year_pattern": "persistent_abnormal",
+                "matched_cohort": {"n": 4986},
+                "paired_transitions_percent": {"remained_abnormal": 41.3, "moved_toward_higher_risk": 8.0, "moved_toward_lower_risk": 6.0},
+                "matched_prevalence": {"previous_year": 2025, "previous_percent": 44.9, "latest_year": 2026, "latest_percent": 46.4, "change_percentage_points": 1.5},
+            }],
+            "longitudinal_by_measure": {"BMI": {"Chronic High Risk": 100}},
+            "demographic_findings": [],
+        }
+        perspective = build_deterministic_perspective(narrative_evidence)
+        valid_response = (
+            "Headline:\nPersistent BMI findings remain an important workforce concern.\n\n"
+            f"Executive Summary:\n{perspective}\n\n"
+            "Why It Matters:\nA sustained population pattern supports ongoing planning.\n\n"
+            "Suggested Next Exploration:\n- Review available workforce health indicators."
+        )
+        invalid_response = (
+            "Headline:\nA concern.\n\nExecutive Summary:\nToo short.\n\n"
+            "Why It Matters:\nReview it.\n\nSuggested Next Exploration:\n- Review results."
+        )
+        with (
+            patch.object(Config, "SCB_TYPHOON_API_KEY", ""),
+            patch.object(LocalLLMClient, "chat", side_effect=[invalid_response, valid_response]) as chat,
+        ):
+            summary, _ = generate_dashboard_summary({
+                "verified_insights": [packet], "latest_year": 2026, "previous_year": 2025,
+                "narrative_evidence": narrative_evidence,
+            }, base_url="http://localhost:11434/v1", model="local-test", api_key="ollama")
+
+        self.assertEqual(summary, valid_response)
+        self.assertEqual(chat.call_count, 2)
+        self.assertIn("Validation feedback to correct", chat.call_args_list[1].kwargs["system_prompt"])
+
     def test_brief_retries_response_with_missing_sections(self):
         complete = (
             "Headline:\nA finding\nExecutive Summary:\nA summary\n"
